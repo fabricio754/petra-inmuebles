@@ -378,3 +378,28 @@ def test_ignorar_numero(entorno):
     A._procesar_mensaje_operador({"type": "text", "text": {"body": "deja de ignorar 3009990000"}})
     assert e.q("SELECT telefono FROM asistente_ignorados") == []
     assert "vuelvo a tener en cuenta" in e.kapso.enviados[-1][2]
+
+
+def test_webhook_kapso_operador_no_se_desvia_a_staging(monkeypatch):
+    """El operador puede estar en la whitelist de staging: sus mensajes al
+    número de Petra igual se procesan en prod (son órdenes al asistente).
+    Los de cualquier otro número de la whitelist siguen yendo a staging."""
+    from app import server, petra_kapso, staging_router
+
+    monkeypatch.setenv("ASISTENTE_OPERADOR_TEL", OP)
+    desviados, procesados = [], []
+    monkeypatch.setattr(staging_router, "redirigir_a_staging_kapso",
+                        lambda tel, p: desviados.append(tel) or True)
+    monkeypatch.setattr(petra_kapso, "procesar_webhook",
+                        lambda p: procesados.append(p["message"]["from"]) or {"ok": True})
+
+    def body(frm):
+        return {"message": {"from": frm, "type": "text", "text": {"body": "ignora 300 999 0000"},
+                            "kapso": {"direction": "inbound"}}}
+
+    c = server.app.test_client()
+    assert c.post("/webhook/kapso", json=body(OP)).status_code == 200
+    assert procesados == [OP] and desviados == []
+    r = c.post("/webhook/kapso", json=body(PROP))
+    assert r.get_json() == {"status": "forwarded-to-staging"}
+    assert desviados == [PROP] and procesados == [OP]
