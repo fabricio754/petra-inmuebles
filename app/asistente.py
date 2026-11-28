@@ -22,7 +22,9 @@ Piezas
   nuevos (espera DEBOUNCE_SEG por si el propietario manda varios) y detecta
   las respuestas del operador para aprender.
 - procesar_mensaje_operador(msg): lo llama el webhook de Kapso cuando el
-  remitente es el operador (botones, correcciones, "deshaz", "costo").
+  remitente es el operador (botones, correcciones, "deshaz", "costo",
+  "ignora <número>" / "deja de ignorar <número>"). Un número ignorado no
+  recibe borradores, no se usa como ejemplo y no enseña nada.
 
 Config (env)
 ------------
@@ -236,6 +238,10 @@ def _render_conversacion(rows, revocados):
 
 _TZ_CO = timezone(timedelta(hours=-5))
 
+# Condición SQL: el teléfono de la fila (columna `telefono`) no está ignorado.
+_NO_IGNORADO = ("right(regexp_replace(telefono, '[^0-9]', '', 'g'), 10) NOT IN "
+                "(SELECT right(telefono, 10) FROM asistente_ignorados)")
+
 _SQL_KAPSO = ("SELECT id, direccion, tipo, resumen, payload, fecha, wa_msg_id "
               "  FROM mensajes WHERE telefono = %s AND left(tipo, 6) = 'kapso_' ")
 
@@ -385,6 +391,7 @@ def _ejemplos(conn, excluir_tel):
         "     AND payload->'message'->'kapso'->>'origin' = 'business_app' "
         "     AND regexp_replace(telefono, '[^0-9]', '', 'g') <> %s "
         "     AND telefono <> %s "
+        "     AND " + _NO_IGNORADO + " "
         "   GROUP BY telefono ORDER BY ultima DESC LIMIT %s) t "
         " ORDER BY primera ASC",
         (op, excluir_tel, MAX_CONV_EJEMPLO)).fetchall()
@@ -675,6 +682,7 @@ def _generar_nuevos(conn, desde):
         " WHERE left(tipo, 6) = 'kapso_' AND direccion = 'IN' "
         "   AND fecha > %s AND fecha > NOW() - INTERVAL '24 hours' "
         "   AND regexp_replace(telefono, '[^0-9]', '', 'g') <> %s "
+        "   AND " + _NO_IGNORADO + " "
         " GROUP BY telefono "
         "HAVING MAX(fecha) < NOW() - make_interval(secs => %s) "
         " ORDER BY MAX(fecha) ASC",
@@ -734,6 +742,7 @@ def _procesar_respuestas(conn):
     rows = conn.execute(
         "SELECT id, telefono, ultimo_in_id, accion, borrador FROM asistente_borradores "
         " WHERE estado IN ('enviado_operador', 'pendiente_ventana') "
+        "   AND " + _NO_IGNORADO + " "
         "   AND creado_en > NOW() - INTERVAL '3 days' ORDER BY id").fetchall()
     for bid, tel, ultimo_in, accion, borrador in rows:
         prox_in = conn.execute(
@@ -887,6 +896,44 @@ def _deshacer(conn):
     _responder(f"↩️ Listo, olvidé esto: {r[2]}")
 
 
+_RE_IGNORAR = re.compile(
+    r"^\s*(deja de ignorar|no ignores|ignora|ignorar)\s+(?:a\s+|al\s+)?([+\d][\d\s().-]{6,})\s*$",
+    re.IGNORECASE)
+
+
+def leer_comando_ignorar(texto):
+    """'ignora 300 999 0000' → (True, '573009990000');
+    'deja de ignorar …' → (False, …). Si no es el comando → None."""
+    m = _RE_IGNORAR.match(texto or "")
+    if not m:
+        return None
+    d = _digitos(m.group(2))
+    if len(d) == 10 and d.startswith("3"):
+        d = "57" + d
+    if not (11 <= len(d) <= 15):
+        return None
+    verbo = m.group(1).lower()
+    return (verbo in ("ignora", "ignorar"), d)
+
+
+def _ignorar(conn, ignorar, tel):
+    if ignorar:
+        conn.execute("INSERT INTO asistente_ignorados (telefono) VALUES (%s) "
+                     "ON CONFLICT (telefono) DO NOTHING", (tel,))
+        conn.execute(
+            "UPDATE asistente_borradores SET estado='no_responder', actualizado_en=NOW() "
+            " WHERE right(regexp_replace(telefono, '[^0-9]', '', 'g'), 10) = right(%s, 10) "
+            "   AND estado IN ('nuevo', 'enviado_operador', 'pendiente_ventana')", (tel,))
+        conn.commit()
+        _responder(f"🙈 Listo, ignoro a +{tel}: no te mando borradores y no aprendo "
+                   "de esa conversación. Para revertirlo: *deja de ignorar* y el número.")
+    else:
+        conn.execute("DELETE FROM asistente_ignorados "
+                     " WHERE right(telefono, 10) = right(%s, 10)", (tel,))
+        conn.commit()
+        _responder(f"👀 Listo, vuelvo a tener en cuenta a +{tel}.")
+
+
 def _resumen_costo(conn):
     r = conn.execute(
         "SELECT COUNT(*) FILTER (WHERE accion IN ('borrador','pregunta')), "
@@ -947,6 +994,10 @@ def _procesar_mensaje_operador(msg):
             return
         if low in ("costo", "costos"):
             _resumen_costo(conn)
+            return
+        cmd = leer_comando_ignorar(valor)
+        if cmd:
+            _ignorar(conn, *cmd)
             return
         if low in _ACKS:
             return

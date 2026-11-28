@@ -2646,6 +2646,13 @@ CREATE TABLE IF NOT EXISTS asistente_guia (
   creado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Teléfonos que el asistente ignora por completo (comando "ignora <número>"
+-- del operador): sin borradores, sin usarlos como ejemplo, sin aprender.
+CREATE TABLE IF NOT EXISTS asistente_ignorados (
+  telefono   TEXT PRIMARY KEY,                 -- E.164 sin + (ej. 573001112233)
+  creado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 INSERT INTO petra_flags (nombre, activo, categoria, descripcion) VALUES
   ('asistente_borradores', TRUE, 'bot',
    'Asistente de respuestas: cuando un propietario escribe al número de Petra (Kapso), redacta un borrador con Claude y lo manda al WhatsApp personal del operador. Nunca le escribe a propietarios.')
