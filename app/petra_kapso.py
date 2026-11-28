@@ -495,14 +495,19 @@ def _responder_ver_publicacion(telefono, context_wamid):
             # 2) Fallback: inmueble más reciente del propietario.
             # No filtramos por activo porque el propietario puede tener
             # inmuebles pausados pero igual querer ver su publicación.
+            # Comparamos los últimos 10 dígitos (nro celular CO real) para
+            # tolerar que el teléfono venga con/sin prefijo país (57).
             if not conjunto:
+                tel_digitos = ''.join(ch for ch in (telefono or '') if ch.isdigit())
+                tel_last10 = tel_digitos[-10:] if len(tel_digitos) >= 10 else tel_digitos
                 cur.execute(
                     "SELECT c.codigo, c.nombre, c.ciudad "
                     "  FROM inmuebles_visitante i "
                     "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
-                    " WHERE regexp_replace(i.propietario_telefono,'[^0-9]','','g') = %s "
+                    " WHERE RIGHT(regexp_replace(i.propietario_telefono,"
+                    "              '[^0-9]','','g'), 10) = %s "
                     " ORDER BY i.creado_en DESC LIMIT 1",
-                    (''.join(ch for ch in (telefono or '') if ch.isdigit()),),
+                    (tel_last10,),
                 )
                 row = cur.fetchone()
                 if row:
