@@ -15,7 +15,8 @@ Código: `app/asistente.py`. Pruebas: `tests/test_asistente.py`. Ensayo: `script
 - **El número del bot del QR (Meta directo) no se toca.**
 - Correcciones: Fabricio responde al borrador por texto o audio (Kapso transcribe
   los audios). Comandos: `deshaz` (revierte lo último que aprendió la guía) y
-  `costo` (gasto del mes).
+  `costo` (gasto del mes), `ignora <número>` / `deja de ignorar <número>` (para casos
+  atípicos: sin borradores, sin usar la conversación como ejemplo, sin aprender).
 - Aprende solo: lo que Fabricio envía a mano (`origin=business_app`) es ejemplo para
   el siguiente borrador; si difiere del borrador y Claude lo juzga regla general,
   reescribe la guía (`asistente_guia`, versionada) y le avisa.

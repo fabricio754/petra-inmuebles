@@ -77,6 +77,16 @@ def test_leer_mensaje_operador():
     assert A._leer_mensaje_operador({"type": "audio", "kapso": {}})[0] == "audio_sin_texto"
 
 
+def test_leer_comando_ignorar():
+    assert A.leer_comando_ignorar("ignora 3009990000") == (True, "573009990000")
+    assert A.leer_comando_ignorar("Ignora a +57 300 999 0000") == (True, "573009990000")
+    assert A.leer_comando_ignorar("deja de ignorar 300 999 0000") == (False, "573009990000")
+    assert A.leer_comando_ignorar("no ignores 573009990000") == (False, "573009990000")
+    assert A.leer_comando_ignorar("ignora el mensaje anterior") is None
+    assert A.leer_comando_ignorar("dile que lo ignore") is None
+    assert A.leer_comando_ignorar("ignora 123") is None
+
+
 def test_costo():
     u = SimpleNamespace(input_tokens=1_000_000, output_tokens=0,
                         cache_read_input_tokens=0, cache_creation_input_tokens=0)
@@ -143,6 +153,7 @@ def entorno(monkeypatch):
         c.execute("DELETE FROM mensajes")
         c.execute("DELETE FROM asistente_borradores")
         c.execute("DELETE FROM asistente_guia")
+        c.execute("DELETE FROM asistente_ignorados")
         c.execute("DELETE FROM meta WHERE clave LIKE 'asistente_%'")
         # Activado hace 1 hora
         c.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_desde', %s)",
@@ -335,3 +346,35 @@ def test_webhook_kapso_rutea_operador_al_asistente(monkeypatch):
     assert r["accion"] == "asistente_operador" and len(llamados) == 1
     r = petra_kapso.procesar_webhook(payload(PROP))
     assert r["accion"] == "insert_in" and len(llamados) == 1
+
+
+@pytestmark_db
+def test_ignorar_numero(entorno):
+    e = entorno
+    MARCELA = "573009990000"
+    e.msg(OP, "IN", "kapso_text", "hola", 3600)
+    # Conversación que Fabricio inició a mano (caso atípico).
+    e.msg(MARCELA, "OUT", "kapso_text", "Hola Marcela, frase atípica de administradora",
+          5000, origin="business_app")
+    # Ejemplo normal.
+    e.msg("573009998877", "OUT", "kapso_text", "Soy Fabricio de Petra", 4900,
+          origin="business_app")
+
+    A._procesar_mensaje_operador({"type": "text", "text": {"body": "ignora 300 999 0000"}})
+    assert e.q("SELECT telefono FROM asistente_ignorados") == [(MARCELA,)]
+    assert "ignoro a +573009990000" in e.kapso.enviados[-1][2]
+
+    # Marcela escribe → sin borrador. Otro propietario escribe → borrador sin ejemplo de Marcela.
+    e.msg(MARCELA, "IN", "kapso_text", "¿Cuándo instalan el QR?", 100)
+    e.msg(PROP, "IN", "kapso_text", "¿Qué es Petra?", 100)
+    e.respuestas.append({"accion": "borrador", "texto": "Hola", "motivo": ""})
+    A.tick()
+    assert e.q("SELECT telefono FROM asistente_borradores") == [(PROP,)]
+    ejemplos = e.llamadas[0]["system"][1]["text"]
+    assert "Soy Fabricio de Petra" in ejemplos
+    assert "atípica" not in ejemplos
+
+    # Revertir.
+    A._procesar_mensaje_operador({"type": "text", "text": {"body": "deja de ignorar 3009990000"}})
+    assert e.q("SELECT telefono FROM asistente_ignorados") == []
+    assert "vuelvo a tener en cuenta" in e.kapso.enviados[-1][2]
