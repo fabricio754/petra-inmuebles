@@ -2541,3 +2541,48 @@ CREATE TABLE IF NOT EXISTS template_slots (
   actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   actualizado_por TEXT
 );
+
+
+-- ============================================================================
+-- Normalización automática de propietario_telefono.
+-- Antes: 85 de 92 inmuebles tenían el celular sin prefijo país (3132207840),
+-- pero el bot (Kapso/Meta) manda los mensajes con 57 (573132207840). Match
+-- exacto en WHERE propietario_telefono = %s fallaba silenciosamente —
+-- handlers de botón no respondían, dedupe del pipeline spameaba, etc.
+--
+-- Fix de raíz: trigger BEFORE INSERT/UPDATE que normaliza el campo antes
+-- de persistir. Cualquier código que escriba propietario_telefono queda
+-- auto-normalizado. Las queries existentes (match exacto) funcionan sin
+-- cambios.
+-- ============================================================================
+CREATE OR REPLACE FUNCTION normalizar_telefono_co_v1()
+RETURNS TRIGGER AS $$
+DECLARE
+  solo_digitos TEXT;
+BEGIN
+  IF NEW.propietario_telefono IS NULL OR NEW.propietario_telefono = '' THEN
+    RETURN NEW;
+  END IF;
+  solo_digitos := regexp_replace(NEW.propietario_telefono, '[^0-9]', '', 'g');
+  IF LENGTH(solo_digitos) = 10 AND solo_digitos LIKE '3%' THEN
+    NEW.propietario_telefono := '57' || solo_digitos;
+  ELSIF LENGTH(solo_digitos) BETWEEN 10 AND 15 THEN
+    NEW.propietario_telefono := solo_digitos;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_normalizar_telefono_co ON inmuebles_visitante;
+CREATE TRIGGER trg_normalizar_telefono_co
+BEFORE INSERT OR UPDATE OF propietario_telefono
+ON inmuebles_visitante
+FOR EACH ROW EXECUTE FUNCTION normalizar_telefono_co_v1();
+
+-- Migración one-shot: normalizar los teléfonos ya cargados.
+-- Idempotente: solo toca los de 10 dígitos que empiezan con 3.
+UPDATE inmuebles_visitante
+   SET propietario_telefono = '57' || regexp_replace(propietario_telefono, '[^0-9]', '', 'g')
+ WHERE propietario_telefono IS NOT NULL
+   AND LENGTH(regexp_replace(propietario_telefono, '[^0-9]', '', 'g')) = 10
+   AND regexp_replace(propietario_telefono, '[^0-9]', '', 'g') LIKE '3%';
