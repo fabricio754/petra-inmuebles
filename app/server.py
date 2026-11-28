@@ -136,7 +136,11 @@ def webhook_kapso():
             if not phone:
                 conv = (payload or {}).get("conversation") or {}
                 phone = conv.get("phone_number") or conv.get("business_scoped_user_id") or ""
-        if phone:
+        # Los mensajes del operador al número de Petra son órdenes para el
+        # asistente de borradores (botones, correcciones, comandos): se
+        # procesan siempre en prod aunque su número esté en la whitelist.
+        from app import asistente as _asis
+        if phone and not _asis.es_operador(phone):
             from app.staging_router import redirigir_a_staging_kapso
             if redirigir_a_staging_kapso(phone, payload):
                 log.info("[kapso webhook] fwd a STAGING tel=%s (whitelist)", phone)
