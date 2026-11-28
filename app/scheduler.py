@@ -219,6 +219,12 @@ def iniciar():
                        hours=1,
                        id="petra_pipeline_inmuebles",
                        max_instances=1, coalesce=True)
+    # Asistente de respuestas (número de Petra en Kapso): redacta borradores
+    # para el operador y aprende de lo que él envía. Ver app/asistente.py.
+    # Se apaga con el flag asistente_borradores.
+    _scheduler.add_job(_asistente_tick, "interval", seconds=30,
+                       id="asistente_borradores",
+                       max_instances=1, coalesce=True)
     _scheduler.start()
     log.info("[Scheduler] Iniciado — healthcheck webhook_queue c/10min, drain log_mensaje spool c/10min, "
              "nudges/citas/kit/tc_queue Petra.")
@@ -1666,3 +1672,12 @@ def _petra_pipeline_inmuebles_avanzar():
             log.info("[pipeline_inm] tick OK — %s plantillas enviadas.", enviados)
     except Exception:
         log.exception("[pipeline_inm] error en tick.")
+
+
+def _asistente_tick():
+    """Job del asistente de borradores (app/asistente.py)."""
+    try:
+        from app import asistente
+        asistente.tick()
+    except Exception:
+        log.exception("[asistente] tick fallo")

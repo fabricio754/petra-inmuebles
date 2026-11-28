@@ -2586,3 +2586,67 @@ UPDATE inmuebles_visitante
  WHERE propietario_telefono IS NOT NULL
    AND LENGTH(regexp_replace(propietario_telefono, '[^0-9]', '', 'g')) = 10
    AND regexp_replace(propietario_telefono, '[^0-9]', '', 'g') LIKE '3%';
+
+
+-- ============================================================================
+-- Asistente de respuestas del número de Petra (Kapso). Ver app/asistente.py.
+--
+-- Cuando un propietario escribe al número de Petra, el asistente redacta un
+-- borrador con Claude y se lo manda al WhatsApp personal del operador. El
+-- operador lo copia y lo envía él mismo desde WhatsApp Business. El asistente
+-- NUNCA le escribe a un propietario.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS asistente_borradores (
+  id                     BIGSERIAL PRIMARY KEY,
+  telefono               TEXT NOT NULL,          -- propietario
+  ultimo_in_id           BIGINT NOT NULL,        -- mensajes.id del último IN cubierto
+  version                INT NOT NULL DEFAULT 1, -- 2, 3… = "Otra versión"/correcciones
+  entrada                TEXT,                   -- lo que escribió el propietario
+  instruccion            TEXT,                   -- corrección/dictado del operador
+  accion                 TEXT,                   -- borrador | pregunta | ignorar
+  borrador               TEXT,
+  estado                 TEXT NOT NULL DEFAULT 'nuevo',
+    -- nuevo | enviado_operador | pendiente_ventana | respondido |
+    -- reemplazado | no_responder | ignorado | fallo
+  operador_ctx_wamid     TEXT,                   -- mensaje con botones
+  operador_wamid         TEXT,                   -- mensaje con el borrador
+  final_texto            TEXT,                   -- lo que el operador envió de verdad
+  final_at               TIMESTAMPTZ,
+  similitud              NUMERIC(4,3),
+  guia_version           INT,
+  modelo                 TEXT,
+  input_tokens           INT,
+  output_tokens          INT,
+  cache_read_tokens      INT,
+  cache_write_tokens     INT,
+  costo_usd              NUMERIC(10,5) DEFAULT 0,
+  costo_aprendizaje_usd  NUMERIC(10,5) DEFAULT 0,
+  error                  TEXT,
+  creado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  actualizado_en         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS asistente_borradores_tel_idx
+  ON asistente_borradores (telefono, creado_en DESC);
+CREATE INDEX IF NOT EXISTS asistente_borradores_estado_idx
+  ON asistente_borradores (estado, creado_en DESC);
+-- El tick del asistente busca cada 30 s los mensajes de Kapso recientes.
+CREATE INDEX IF NOT EXISTS mensajes_kapso_fecha_idx
+  ON mensajes (fecha DESC) WHERE left(tipo, 6) = 'kapso_';
+
+-- Guía de estilo del asistente, versionada.
+-- La vigente es la última con deshecha = FALSE. Se reescribe sola cuando el
+-- operador corrige algo que es regla general; "deshaz" marca la vigente como
+-- deshecha y vuelve a la anterior.
+CREATE TABLE IF NOT EXISTS asistente_guia (
+  version    SERIAL PRIMARY KEY,
+  texto      TEXT NOT NULL,
+  origen     TEXT NOT NULL DEFAULT 'inicial',  -- inicial | aprendizaje
+  cambio     TEXT,                             -- resumen del cambio (1 línea)
+  deshecha   BOOLEAN NOT NULL DEFAULT FALSE,   -- TRUE = el operador dijo "deshaz"
+  creado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO petra_flags (nombre, activo, categoria, descripcion) VALUES
+  ('asistente_borradores', TRUE, 'bot',
+   'Asistente de respuestas: cuando un propietario escribe al número de Petra (Kapso), redacta un borrador con Claude y lo manda al WhatsApp personal del operador. Nunca le escribe a propietarios.')
+ON CONFLICT (nombre) DO NOTHING;
