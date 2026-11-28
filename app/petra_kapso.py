@@ -253,6 +253,74 @@ def _send_template_via_meta(to_clean, template_name, language, components,
 
 
 # ============================================================================
+# Envío de texto libre y botones (los usa app/asistente.py para escribirle
+# al operador). Mismo formato que la Cloud API de Meta.
+# ============================================================================
+
+def _post_mensaje(to, cuerpo, etiqueta):
+    """POST genérico a /messages de Kapso. `cuerpo` es el dict sin
+    messaging_product/to. Devuelve el mismo dict que send_template."""
+    base, api_key, phone_id, version = _config()
+    if not (base and api_key and phone_id):
+        _LOG.error("[kapso] %s: falta config (API_KEY/PHONE_ID)", etiqueta)
+        return {"ok": False, "status": 0, "body": "config_faltante"}
+    to_clean = _normalizar_e164(to)
+    if not to_clean:
+        _LOG.error("[kapso] %s: telefono invalido to=%r", etiqueta, to)
+        return {"ok": False, "status": 0, "body": "telefono_invalido"}
+    payload = {"messaging_product": "whatsapp", "to": to_clean}
+    payload.update(cuerpo)
+    headers = {"Content-Type": "application/json", "X-API-Key": api_key}
+    try:
+        r = requests.post(_url(phone_id, version), headers=headers,
+                          data=json.dumps(payload), timeout=(5, 15))
+    except requests.RequestException as e:
+        _LOG.exception("[kapso] %s POST fallo: %s", etiqueta, e)
+        return {"ok": False, "status": 0,
+                "body": f"request_error:{type(e).__name__}"}
+    ok = 200 <= r.status_code < 300
+    try:
+        body = r.json()
+    except Exception:
+        body = r.text[:500]
+    message_id = None
+    if ok and isinstance(body, dict):
+        msgs = body.get("messages") or []
+        if msgs and isinstance(msgs[0], dict):
+            message_id = msgs[0].get("id")
+    if not ok:
+        _LOG.error("[kapso] %s fallo to=%s status=%s body=%s",
+                   etiqueta, to_clean, r.status_code, body)
+    return {"ok": ok, "status": r.status_code, "body": body,
+            "message_id": message_id}
+
+
+def send_text(to, texto):
+    """Texto libre (solo dentro de la ventana de 24 h del destinatario)."""
+    return _post_mensaje(to, {
+        "type": "text",
+        "text": {"body": str(texto)[:4096], "preview_url": False},
+    }, "send_text")
+
+
+def send_buttons(to, texto, botones):
+    """Mensaje con hasta 3 botones de respuesta rápida.
+    botones: lista de (id, titulo). titulo ≤ 20 chars, texto ≤ 1024."""
+    return _post_mensaje(to, {
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {"text": str(texto)[:1024]},
+            "action": {"buttons": [
+                {"type": "reply",
+                 "reply": {"id": str(bid)[:256], "title": str(tit)[:20]}}
+                for bid, tit in botones[:3]
+            ]},
+        },
+    }, "send_buttons")
+
+
+# ============================================================================
 # Envío de mensajes interactivos (CTA URL) via Kapso.
 # ============================================================================
 
@@ -562,6 +630,19 @@ def procesar_webhook(payload):
             _th.Thread(target=_log_in_bg,
                        args=(telefono, tipo, resumen, payload, wa_msg_id),
                        daemon=True).start()
+
+            # Mensajes del operador al número de Petra = órdenes para el
+            # asistente de borradores (correcciones, botones, "deshaz").
+            # No siguen al resto de handlers.
+            try:
+                from app import asistente as _asis
+                if _asis.es_operador(telefono):
+                    _th.Thread(target=_asis.procesar_mensaje_operador,
+                               args=(msg,), daemon=True).start()
+                    return {"ok": True, "accion": "asistente_operador",
+                            "wa_msg_id": wa_msg_id}
+            except Exception as e:
+                log.exception("[kapso] asistente operador fallo: %s", e)
 
             # Handler del click en el botón "Ver mi publicación" del template
             # de bienvenida. Kapso lo entrega de 3 formas según el tipo de
