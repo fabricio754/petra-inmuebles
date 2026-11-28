@@ -28,9 +28,9 @@ Config (env)
 ------------
 ASISTENTE_OPERADOR_TEL   teléfono personal del operador (E.164 sin +).
 ASISTENTE_MODELO         default claude-opus-5-5.
-ASISTENTE_TPL_REABRIR    plantilla aprobada para reabrir la ventana de 24 h
-                         (sin variables, con un botón). Si está vacía, los
-                         borradores esperan a que el operador escriba.
+ASISTENTE_TPL_REABRIR    plantilla para reabrir la ventana de 24 h (default
+                         asistente_borradores_pendientes: sin variables, un
+                         botón). Si falla, reintenta cada hora.
 ASISTENTE_TPL_IDIOMA     default es_CO.
 Flag petra_flags.asistente_borradores prende/apaga todo.
 """
@@ -588,26 +588,28 @@ def _enviar_al_operador(conn, bid, ventana_abierta=None):
 def _pedir_reabrir(conn):
     """Manda la plantilla para reabrir la ventana, una sola vez por cierre."""
     from app import petra_kapso as _k
-    tpl = (os.environ.get("ASISTENTE_TPL_REABRIR") or "").strip()
-    if not tpl:
-        log.warning("[asistente] ventana cerrada y sin ASISTENTE_TPL_REABRIR: "
-                    "los borradores esperan a que el operador escriba.")
-        return
+    tpl = (os.environ.get("ASISTENTE_TPL_REABRIR")
+           or "asistente_borradores_pendientes").strip()
     ult_in = conn.execute(
         "SELECT MAX(fecha) FROM mensajes WHERE direccion='IN' AND left(tipo,6)='kapso_' "
         "   AND regexp_replace(telefono, '[^0-9]', '', 'g') = %s",
         (operador_tel(),)).fetchone()[0]
-    row = conn.execute("SELECT valor FROM meta WHERE clave='asistente_reabrir_at'").fetchone()
-    if row and row[0] and ult_in and datetime.fromisoformat(row[0]) > ult_in:
+    ahora = datetime.now(timezone.utc)
+    ok_row = conn.execute("SELECT valor FROM meta WHERE clave='asistente_reabrir_at'").fetchone()
+    if ok_row and ok_row[0] and ult_in and datetime.fromisoformat(ok_row[0]) > ult_in:
         return  # ya la mandamos después del último mensaje del operador
+    intento = conn.execute(
+        "SELECT valor FROM meta WHERE clave='asistente_reabrir_intento_at'").fetchone()
+    if intento and intento[0] and datetime.fromisoformat(intento[0]) > ahora - timedelta(hours=1):
+        return  # el último intento falló hace menos de 1 h (p.ej. plantilla sin aprobar)
     r = _k.send_template(operador_tel(), tpl, language=TPL_IDIOMA)
-    if r.get("ok"):
-        conn.execute(
-            "INSERT INTO meta (clave, valor) VALUES ('asistente_reabrir_at', %s) "
-            "ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=NOW()",
-            (datetime.now(timezone.utc).isoformat(),))
-    else:
-        log.error("[asistente] plantilla reabrir fallo: %s", r.get("body"))
+    clave = "asistente_reabrir_at" if r.get("ok") else "asistente_reabrir_intento_at"
+    conn.execute(
+        "INSERT INTO meta (clave, valor) VALUES (%s, %s) "
+        "ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=NOW()",
+        (clave, ahora.isoformat()))
+    if not r.get("ok"):
+        log.error("[asistente] plantilla reabrir fallo (reintento en 1 h): %s", r.get("body"))
 
 
 def _avisar(texto):
