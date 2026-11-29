@@ -14,7 +14,7 @@ Cómo aprende
    siguiente.
 2. Guía: cuando lo que el operador envió difiere del borrador (o respondió
    sin borrador), Claude decide, mirando también los últimos casos, si hay
-   una regla general o un dato nuevo. Si lo hay, reescribe la guía
+   una regla general o un dato nuevo. Si lo hay, edita la guía viñeta por viñeta
    (tabla asistente_guia, versionada) y avisa. "deshaz" la revierte.
 
 Piezas
@@ -284,9 +284,22 @@ _SCHEMA_APRENDER = {
     "properties": {
         "es_regla_general": {"type": "boolean"},
         "cambio": {"type": "string"},
-        "guia_nueva": {"type": "string"},
+        "operaciones": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tipo": {"type": "string", "enum": ["agregar", "reemplazar", "quitar"]},
+                    "seccion": {"type": "string"},
+                    "texto_anterior": {"type": "string"},
+                    "texto_nuevo": {"type": "string"},
+                },
+                "required": ["tipo", "seccion", "texto_anterior", "texto_nuevo"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["es_regla_general", "cambio", "guia_nueva"],
+    "required": ["es_regla_general", "cambio", "operaciones"],
     "additionalProperties": False,
 }
 
@@ -313,7 +326,7 @@ def costo_usd(usage):
                  / 1_000_000, 5)
 
 
-def _llamar_claude(system, contenido, schema, max_tokens=8000):
+def _llamar_claude(system, contenido, schema, max_tokens=8000, effort="medium"):
     """Una llamada con salida JSON. Devuelve (dict, usage).
 
     output_config/fallbacks van por extra_body para no depender de la
@@ -321,7 +334,7 @@ def _llamar_claude(system, contenido, schema, max_tokens=8000):
     se reintenta sin él."""
     import anthropic
     client = _cliente()
-    extra = {"output_config": {"effort": "medium",
+    extra = {"output_config": {"effort": effort,
                                "format": {"type": "json_schema", "schema": schema}},
              "fallbacks": "default"}
     kwargs = dict(model=MODELO, max_tokens=max_tokens, system=system,
@@ -457,8 +470,7 @@ def redactar(conn, tel, entradas, instruccion=None, previo=None):
     system = [
         {"type": "text", "text": _SYSTEM_BORRADOR + f"\n# Guía (versión {gv})\n{guia}"},
         {"type": "text",
-         "text": "# Ejemplos de conversaciones de Fabricio\n" + (ejemplos or "(todavía no hay)"),
-         "cache_control": {"type": "ephemeral"}},
+         "text": "# Ejemplos de conversaciones de Fabricio\n" + (ejemplos or "(todavía no hay)")},
     ]
     ahora = datetime.now(_TZ_CO).strftime("%A %d/%m/%Y %H:%M")
     partes = [
@@ -487,14 +499,20 @@ propietarios: tono, datos del negocio, qué ofrecer, qué evitar, cómo responde
 cierto tipo de pregunta) o es un CASO PUNTUAL (propio de este propietario o \
 de este momento).
 
-- Regla general: es_regla_general = true; guia_nueva = la guía COMPLETA \
-actualizada (conserva todo lo vigente que no se contradiga, integra lo nuevo \
-en pocas palabras, mismo formato de secciones y viñetas, sin crecer de más); \
-cambio = una línea en español simple para Fabricio, en primera persona, \
-diciendo qué aprendiste (ej. "Cuando preguntan quién dio el número, menciono \
-a la representante del conjunto").
+- Regla general: es_regla_general = true; cambio = una línea en español \
+simple para Fabricio, en primera persona, diciendo qué aprendiste (ej. \
+"Cuando preguntan quién dio el número, menciono a la representante del \
+conjunto"); operaciones = los cambios MÍNIMOS a la guía, viñeta por viñeta. \
+Nunca reescribas la guía entera. Cada operación es una de:
+  * "agregar": seccion = título de la sección SIN el "#" (si no existe, se \
+crea); texto_nuevo = la viñeta nueva SIN el "- "; texto_anterior = "".
+  * "reemplazar": texto_anterior = la viñeta vigente copiada EXACTA, SIN el \
+"- "; texto_nuevo = cómo queda; seccion = "".
+  * "quitar": texto_anterior = la viñeta vigente copiada EXACTA, SIN el "- "; \
+texto_nuevo = ""; seccion = "".
+Si lo nuevo contradice una viñeta vigente, reemplázala (no agregues otra).
 - Caso puntual o diferencia solo de redacción: es_regla_general = false, \
-guia_nueva = "", cambio = "".
+cambio = "", operaciones = [].
 Ante la duda, caso puntual. Nunca agregues datos que Fabricio no haya escrito.
 
 Puede que no haya propuesta del asistente (Fabricio respondió directo): en ese \
@@ -546,16 +564,64 @@ def aprender(conn, tel, propuesta, final, excluir_id=None):
                  f"# Lo que propuso el asistente\n{propuesta}\n\n"
                  f"# Lo que Fabricio envió de verdad\n{final}")
     res, usage = _llamar_claude(_SYSTEM_APRENDER, contenido, _SCHEMA_APRENDER,
-                                max_tokens=16000)
+                                max_tokens=16000, effort="high")
     costo = costo_usd(usage)
-    nueva = (res.get("guia_nueva") or "").strip()
     cambio = (res.get("cambio") or "").strip()
-    if not (res.get("es_regla_general") and nueva and cambio) or nueva == guia.strip():
+    if not (res.get("es_regla_general") and cambio):
+        return None, costo
+    nueva, detalle = aplicar_operaciones(guia, res.get("operaciones") or [])
+    if not detalle or nueva.strip() == guia.strip():
         return None, costo
     conn.execute(
         "INSERT INTO asistente_guia (texto, origen, cambio) "
         "VALUES (%s, 'aprendizaje', %s)", (nueva, cambio[:500]))
-    return cambio, costo
+    return cambio + "\n\n" + "\n".join(detalle), costo
+
+
+def _vineta(linea):
+    t = linea.strip()
+    return t[2:].strip() if t.startswith("- ") else None
+
+
+def aplicar_operaciones(guia, operaciones):
+    """Aplica cambios viñeta por viñeta. Devuelve (guía nueva, detalle legible).
+    Las operaciones que no encuentran su viñeta se ignoran."""
+    lineas = guia.rstrip("\n").split("\n")
+    detalle = []
+    for op in operaciones:
+        tipo = (op.get("tipo") or "").strip()
+        ant = (op.get("texto_anterior") or "").strip().lstrip("- ").strip()
+        nuevo = (op.get("texto_nuevo") or "").strip().lstrip("- ").strip()
+        if tipo in ("reemplazar", "quitar"):
+            idx = next((i for i, l in enumerate(lineas)
+                        if _vineta(l) is not None and _norm(_vineta(l)) == _norm(ant)), None)
+            if idx is None or not ant:
+                log.warning("[asistente] viñeta no encontrada (%s): %r", tipo, ant[:80])
+                continue
+            if tipo == "quitar":
+                del lineas[idx]
+                detalle.append(f"➖ Quité: {ant}")
+            elif nuevo and _norm(nuevo) != _norm(ant):
+                lineas[idx] = f"- {nuevo}"
+                detalle.append(f"✏️ Antes: {ant}\n   Ahora: {nuevo}")
+        elif tipo == "agregar" and nuevo:
+            if any(_vineta(l) is not None and _norm(_vineta(l)) == _norm(nuevo)
+                   for l in lineas):
+                continue
+            sec = (op.get("seccion") or "").strip().lstrip("#").strip() or "Aprendido"
+            i_sec = next((i for i, l in enumerate(lineas)
+                          if l.startswith("#") and _norm(l.lstrip("#")) == _norm(sec)), None)
+            if i_sec is None:
+                lineas += ["", f"# {sec}", f"- {nuevo}"]
+            else:
+                fin = i_sec + 1
+                while fin < len(lineas) and not lineas[fin].startswith("#"):
+                    fin += 1
+                while fin > i_sec + 1 and not lineas[fin - 1].strip():
+                    fin -= 1
+                lineas.insert(fin, f"- {nuevo}")
+            detalle.append(f"➕ Agregué: {nuevo}")
+    return "\n".join(lineas) + "\n", detalle
 
 
 # =============================================================================

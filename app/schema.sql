@@ -2658,7 +2658,7 @@ CREATE INDEX IF NOT EXISTS mensajes_kapso_fecha_idx
   ON mensajes (fecha DESC) WHERE left(tipo, 6) = 'kapso_';
 
 -- Guía de estilo del asistente, versionada.
--- La vigente es la última con deshecha = FALSE. Se reescribe sola cuando el
+-- La vigente es la última con deshecha = FALSE. Se edita sola (viñeta por viñeta) cuando el
 -- operador corrige algo que es regla general; "deshaz" marca la vigente como
 -- deshecha y vuelve a la anterior.
 CREATE TABLE IF NOT EXISTS asistente_guia (
