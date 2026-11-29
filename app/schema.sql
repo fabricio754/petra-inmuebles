@@ -2629,6 +2629,30 @@ CREATE INDEX IF NOT EXISTS asistente_borradores_tel_idx
   ON asistente_borradores (telefono, creado_en DESC);
 CREATE INDEX IF NOT EXISTS asistente_borradores_estado_idx
   ON asistente_borradores (estado, creado_en DESC);
+-- Rango de mensajes que el operador envió a mano y que ya se usaron para
+-- aprender (en un borrador respondido o en una fila accion='manual').
+ALTER TABLE asistente_borradores
+    ADD COLUMN IF NOT EXISTS primer_out_id BIGINT,
+    ADD COLUMN IF NOT EXISTS ultimo_out_id BIGINT;
+-- Una vez: completar el rango de los borradores ya respondidos (idempotente).
+UPDATE asistente_borradores b
+   SET primer_out_id = s.mn, ultimo_out_id = s.mx
+  FROM (SELECT b2.id, MIN(m.id) AS mn, MAX(m.id) AS mx
+          FROM asistente_borradores b2
+          JOIN mensajes m
+            ON m.telefono = b2.telefono AND left(m.tipo, 6) = 'kapso_'
+           AND m.direccion = 'OUT'
+           AND m.payload->'message'->'kapso'->>'origin' = 'business_app'
+           AND m.id > b2.ultimo_in_id
+           AND m.id < COALESCE((SELECT MIN(i.id) FROM mensajes i
+                                 WHERE i.telefono = b2.telefono
+                                   AND left(i.tipo, 6) = 'kapso_'
+                                   AND i.direccion = 'IN' AND i.id > b2.ultimo_in_id),
+                               9223372036854775807)
+         WHERE b2.estado = 'respondido' AND b2.primer_out_id IS NULL
+         GROUP BY b2.id) s
+ WHERE b.id = s.id;
+
 -- El tick del asistente busca cada 30 s los mensajes de Kapso recientes.
 CREATE INDEX IF NOT EXISTS mensajes_kapso_fecha_idx
   ON mensajes (fecha DESC) WHERE left(tipo, 6) = 'kapso_';

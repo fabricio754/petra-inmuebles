@@ -12,8 +12,9 @@ Cómo aprende
 1. Ejemplos: todo lo que el operador envía a mano desde WhatsApp Business
    (origin=business_app en Kapso) se usa como ejemplo desde el borrador
    siguiente.
-2. Guía: cuando lo que el operador envió difiere del borrador, Claude decide
-   si la diferencia es una regla general. Si lo es, reescribe la guía
+2. Guía: cuando lo que el operador envió difiere del borrador (o respondió
+   sin borrador), Claude decide, mirando también los últimos casos, si hay
+   una regla general o un dato nuevo. Si lo hay, reescribe la guía
    (tabla asistente_guia, versionada) y avisa. "deshaz" la revierte.
 
 Piezas
@@ -495,18 +496,53 @@ a la representante del conjunto").
 - Caso puntual o diferencia solo de redacción: es_regla_general = false, \
 guia_nueva = "", cambio = "".
 Ante la duda, caso puntual. Nunca agregues datos que Fabricio no haya escrito.
+
+Puede que no haya propuesta del asistente (Fabricio respondió directo): en ese \
+caso busca DATOS NUEVOS del negocio o formas de responder que la guía no tenga \
+o que contradiga (por ejemplo, la guía dice algo y Fabricio dijo lo contrario: \
+corrige la guía con lo que dijo Fabricio).
+
+También recibes los casos recientes (propuesta → lo que Fabricio envió). Si una \
+misma diferencia se repite en varios casos (por ejemplo, Fabricio siempre \
+escribe más corto, o nunca agrega recordatorios), eso SÍ es regla general \
+aunque cada caso por separado parezca puntual.
 """
 
 
-def aprender(conn, tel, propuesta, final):
+MAX_CASOS_RECIENTES = 10
+
+
+def _casos_recientes(conn, excluir_id=None):
+    """Últimos casos ya resueltos: (propuesta, lo que envió Fabricio)."""
+    rows = conn.execute(
+        "SELECT accion, borrador, final_texto FROM asistente_borradores "
+        " WHERE estado = 'respondido' AND final_texto IS NOT NULL "
+        "   AND (%s::bigint IS NULL OR id <> %s) "
+        " ORDER BY id DESC LIMIT %s",
+        (excluir_id, excluir_id, MAX_CASOS_RECIENTES)).fetchall()
+    out = []
+    for accion, borrador, final in reversed(rows):
+        if accion == "borrador":
+            prop = (borrador or "")[:500]
+        elif accion == "pregunta":
+            prop = f"(preguntó a Fabricio: {(borrador or '')[:300]})"
+        else:
+            prop = "(sin borrador: Fabricio respondió directo)"
+        out.append(f"- Propuesta: {prop}\n  Fabricio envió: {(final or '')[:500]}")
+    return "\n".join(out)
+
+
+def aprender(conn, tel, propuesta, final, excluir_id=None):
     """Devuelve (cambio|None, costo)."""
     gv, guia = guia_vigente(conn)
     rows = conn.execute(
         "SELECT * FROM (" + _SQL_KAPSO + " ORDER BY fecha DESC LIMIT 30) x "
         "ORDER BY fecha ASC", (tel,)).fetchall()
     conv = _render_conversacion(rows, _revocados(conn, [tel]))
+    recientes = _casos_recientes(conn, excluir_id)
     contenido = (f"# Guía vigente (versión {gv})\n{guia}\n\n"
-                 f"# Conversación\n{conv}\n\n"
+                 f"# Casos recientes\n{recientes or '(ninguno todavía)'}\n\n"
+                 f"# Conversación de este caso\n{conv}\n\n"
                  f"# Lo que propuso el asistente\n{propuesta}\n\n"
                  f"# Lo que Fabricio envió de verdad\n{final}")
     res, usage = _llamar_claude(_SYSTEM_APRENDER, contenido, _SCHEMA_APRENDER,
@@ -755,7 +791,8 @@ def _procesar_respuestas(conn):
             "   AND id > %s AND (%s::bigint IS NULL OR id < %s) ORDER BY id",
             (tel, ultimo_in, prox_in, prox_in)).fetchall()
         revocados = _revocados(conn, [tel])
-        outs = [o for o in outs if o[1] != "kapso_revoke" and o[5] not in revocados]
+        outs = [o for o in outs
+                if o[1] not in ("kapso_revoke", "kapso_edit") and o[5] not in revocados]
         if not outs:
             continue
         if outs[-1][4] > datetime.now(timezone.utc) - timedelta(seconds=ESPERA_RESPUESTA_SEG):
@@ -764,20 +801,111 @@ def _procesar_respuestas(conn):
         sim = similitud(borrador, final) if accion == "borrador" else 0.0
         conn.execute(
             "UPDATE asistente_borradores SET estado='respondido', final_texto=%s, "
-            "final_at=%s, similitud=%s, actualizado_en=NOW() WHERE id=%s",
-            (final, outs[-1][4], sim, bid))
+            "final_at=%s, similitud=%s, primer_out_id=%s, ultimo_out_id=%s, "
+            "actualizado_en=NOW() WHERE id=%s",
+            (final, outs[-1][4], sim, outs[0][0], outs[-1][0], bid))
         conn.commit()
         if sim >= SIMILITUD_SIN_CAMBIOS:
             continue
         propuesta = (borrador if accion == "borrador"
                      else f"(No redactó borrador; le preguntó a Fabricio: {borrador})")
         try:
-            cambio, costo = aprender(conn, tel, propuesta, final)
+            cambio, costo = aprender(conn, tel, propuesta, final, excluir_id=bid)
             conn.execute("UPDATE asistente_borradores SET costo_aprendizaje_usd=%s "
                          "WHERE id=%s", (costo, bid))
             conn.commit()
         except Exception:
             log.exception("[asistente] aprender fallo id=%s", bid)
+            conn.rollback()
+            continue
+        if cambio:
+            _avisar(f"📘 Aprendí algo: {cambio}\n\nSi no te gusta, escribe *deshaz*.")
+
+
+MAX_MANUALES_POR_TICK = 3
+
+
+def es_respuesta_trivial(texto):
+    """'Vale', 'Ok', 'Con gusto'…: no vale la pena una consulta de aprendizaje."""
+    t = _norm(texto)
+    return len(t.split()) <= 3 and not any(c.isdigit() for c in t)
+
+
+def _desde_manuales(conn, desde):
+    """Desde cuándo se aprende de respuestas sin borrador. Arranca en la
+    activación del asistente (repasa una vez lo anterior a este cambio)."""
+    row = conn.execute(
+        "SELECT valor FROM meta WHERE clave='asistente_manual_desde'").fetchone()
+    if row and row[0]:
+        return datetime.fromisoformat(row[0])
+    conn.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_manual_desde', %s) "
+                 "ON CONFLICT (clave) DO NOTHING", (desde.isoformat(),))
+    conn.commit()
+    return desde
+
+
+def _procesar_manuales(conn, desde):
+    """Aprende de lo que Fabricio envió a mano sin que hubiera borrador
+    (respondió antes que el asistente, o escribió él primero)."""
+    op = operador_tel()
+    outs = conn.execute(
+        "SELECT m.id, m.telefono, m.tipo, m.resumen, m.payload, m.fecha, m.wa_msg_id "
+        "  FROM mensajes m "
+        " WHERE left(m.tipo, 6) = 'kapso_' AND m.direccion = 'OUT' "
+        "   AND m.tipo NOT IN ('kapso_revoke', 'kapso_edit') "
+        "   AND m.payload->'message'->'kapso'->>'origin' = 'business_app' "
+        "   AND m.fecha > %s "
+        "   AND regexp_replace(m.telefono, '[^0-9]', '', 'g') <> %s "
+        "   AND " + _NO_IGNORADO + " "
+        "   AND NOT EXISTS (SELECT 1 FROM asistente_borradores b "
+        "        WHERE b.telefono = m.telefono AND b.primer_out_id IS NOT NULL "
+        "          AND m.id BETWEEN b.primer_out_id AND b.ultimo_out_id) "
+        "   AND NOT EXISTS (SELECT 1 FROM asistente_borradores b "
+        "        WHERE b.telefono = m.telefono "
+        "          AND b.estado IN ('nuevo', 'enviado_operador', 'pendiente_ventana') "
+        "          AND m.id > b.ultimo_in_id) "
+        " ORDER BY m.telefono, m.id", (desde, op)).fetchall()
+    por_tel = {}
+    for o in outs:
+        por_tel.setdefault(o[1], []).append(o)
+    hechos = 0
+    ahora = datetime.now(timezone.utc)
+    for tel, lista in por_tel.items():
+        if hechos >= MAX_MANUALES_POR_TICK:
+            break
+        primero = lista[0][0]
+        prox_in = conn.execute(
+            "SELECT MIN(id) FROM mensajes WHERE telefono=%s AND left(tipo,6)='kapso_' "
+            "   AND direccion='IN' AND id > %s", (tel, primero)).fetchone()[0]
+        seg = [o for o in lista if prox_in is None or o[0] < prox_in]
+        if prox_in is None and seg[-1][5] > ahora - timedelta(seconds=ESPERA_RESPUESTA_SEG):
+            continue  # todavía puede estar escribiendo
+        revocados = _revocados(conn, [tel])
+        vivos = [o for o in seg if o[6] not in revocados]
+        final = "\n\n".join(texto_de(t, r, p) for _i, _t, t, r, p, _f, _w in vivos).strip()
+        ultimo_in = conn.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM mensajes WHERE telefono=%s "
+            "   AND left(tipo,6)='kapso_' AND direccion='IN' AND id < %s",
+            (tel, primero)).fetchone()[0]
+        bid = conn.execute(
+            "INSERT INTO asistente_borradores (telefono, ultimo_in_id, accion, estado, "
+            " final_texto, final_at, primer_out_id, ultimo_out_id, modelo) "
+            "VALUES (%s,%s,'manual','respondido',%s,%s,%s,%s,%s) RETURNING id",
+            (tel, ultimo_in, final, seg[-1][5], seg[0][0], seg[-1][0], MODELO)
+        ).fetchone()[0]
+        conn.commit()
+        if not final or es_respuesta_trivial(final):
+            continue
+        hechos += 1
+        try:
+            cambio, costo = aprender(
+                conn, tel, "(No hubo borrador: Fabricio respondió directo)", final,
+                excluir_id=bid)
+            conn.execute("UPDATE asistente_borradores SET costo_aprendizaje_usd=%s "
+                         "WHERE id=%s", (costo, bid))
+            conn.commit()
+        except Exception:
+            log.exception("[asistente] aprender (manual) fallo id=%s", bid)
             conn.rollback()
             continue
         if cambio:
@@ -797,6 +925,7 @@ def tick():
             desde = _activacion(conn)
             _procesar_respuestas(conn)
             _generar_nuevos(conn, desde)
+            _procesar_manuales(conn, _desde_manuales(conn, desde))
     except Exception:
         log.exception("[asistente] tick fallo")
     finally:
