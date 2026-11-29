@@ -19,7 +19,7 @@ Código: `app/asistente.py`. Pruebas: `tests/test_asistente.py`. Ensayo: `script
   atípicos: sin borradores, sin usar la conversación como ejemplo, sin aprender).
 - Aprende solo: lo que Fabricio envía a mano (`origin=business_app`) es ejemplo para
   el siguiente borrador; si difiere del borrador y Claude lo juzga regla general,
-  reescribe la guía (`asistente_guia`, versionada) y le avisa.
+  edita la guía viñeta por viñeta (`asistente_guia`, versionada) y le avisa qué cambió.
 - Ventana de 24 h: si se cerró, los borradores esperan y se manda la plantilla
   `asistente_borradores_pendientes` (enviada a aprobación de Meta el 28/11/2026).
 - Se apaga con el flag `asistente_borradores` en `/panel/petra/flags`.

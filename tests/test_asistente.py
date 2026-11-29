@@ -87,6 +87,55 @@ def test_leer_comando_ignorar():
     assert A.leer_comando_ignorar("ignora 123") is None
 
 
+def test_respuesta_trivial():
+    assert A.es_respuesta_trivial("Vale")
+    assert A.es_respuesta_trivial("Con gusto")
+    assert A.es_respuesta_trivial("Perfecto Milena, gracias")
+    assert not A.es_respuesta_trivial("Sí señora. Tenemos oficina en Chía")
+    assert not A.es_respuesta_trivial("Cl. 11 #6A-56")
+
+
+GUIA_MINI = """# Quién es Petra
+- Instalamos un QR en la portería.
+- No tenemos oficina física.
+
+# Nunca
+- Nunca prometas precios.
+"""
+
+
+def test_aplicar_operaciones_por_partes():
+    nueva, det = A.aplicar_operaciones(GUIA_MINI, [
+        {"tipo": "reemplazar", "seccion": "", "texto_anterior": "No tenemos oficina física.",
+         "texto_nuevo": "Tenemos oficina en Chía."},
+        {"tipo": "agregar", "seccion": "Quién es Petra", "texto_anterior": "",
+         "texto_nuevo": "Hay una representante en cada conjunto."},
+        {"tipo": "agregar", "seccion": "Tono", "texto_anterior": "",
+         "texto_nuevo": "Escribe corto."},
+        {"tipo": "quitar", "seccion": "", "texto_anterior": "- Nunca prometas precios.",
+         "texto_nuevo": ""},
+        {"tipo": "reemplazar", "seccion": "", "texto_anterior": "Viñeta que no existe",
+         "texto_nuevo": "x"},
+    ])
+    assert nueva == ("# Quién es Petra\n"
+                     "- Instalamos un QR en la portería.\n"
+                     "- Tenemos oficina en Chía.\n"
+                     "- Hay una representante en cada conjunto.\n"
+                     "\n"
+                     "# Nunca\n"
+                     "\n"
+                     "# Tono\n"
+                     "- Escribe corto.\n")
+    assert len(det) == 4 and det[0].startswith("✏️") and det[-1].startswith("➖")
+
+
+def test_aplicar_operaciones_no_duplica():
+    nueva, det = A.aplicar_operaciones(GUIA_MINI, [
+        {"tipo": "agregar", "seccion": "Nunca", "texto_anterior": "",
+         "texto_nuevo": "nunca prometas precios"}])
+    assert nueva.strip() == GUIA_MINI.strip() and det == []
+
+
 def test_costo():
     u = SimpleNamespace(input_tokens=1_000_000, output_tokens=0,
                         cache_read_input_tokens=0, cache_creation_input_tokens=0)
@@ -141,8 +190,9 @@ def entorno(monkeypatch):
     llamadas = []
     respuestas = []
 
-    def fake_claude(system, contenido, schema, max_tokens=8000):
-        llamadas.append({"system": system, "contenido": contenido, "schema": schema})
+    def fake_claude(system, contenido, schema, max_tokens=8000, effort="medium"):
+        llamadas.append({"system": system, "contenido": contenido, "schema": schema,
+                         "effort": effort})
         usage = SimpleNamespace(input_tokens=1000, output_tokens=200,
                                 cache_read_input_tokens=0, cache_creation_input_tokens=0)
         return respuestas.pop(0), usage
@@ -243,7 +293,9 @@ def test_flujo_borrador_aprendizaje_y_deshacer(entorno):
           180, origin="business_app")
     e.respuestas.append({"es_regla_general": True,
                          "cambio": "Menciono a la representante del conjunto",
-                         "guia_nueva": "# Guía\n- Mencionar a la representante."})
+                         "operaciones": [{"tipo": "agregar", "seccion": "Casos frecuentes",
+                                          "texto_anterior": "",
+                                          "texto_nuevo": "Mencionar a la representante."}]})
     A.tick()
     est, final, sim = e.q("SELECT estado, final_texto, similitud FROM asistente_borradores "
                           "WHERE id=%s", (bid2,))[0]
@@ -272,7 +324,7 @@ def test_no_genera_si_ya_respondio_o_es_boton(entorno):
     e.msg(OP, "IN", "kapso_text", "hola", 3600)
     # Propietario 1: Fabricio ya respondió.
     e.msg(PROP, "IN", "kapso_text", "Hola", 300)
-    e.msg(PROP, "OUT", "kapso_text", "Hola, ¿en qué le ayudo?", 200, origin="business_app")
+    e.msg(PROP, "OUT", "kapso_text", "Vale", 200, origin="business_app")
     # Propietario 2: solo tocó "Ver mi publicación".
     e.msg("573004445566", "IN", "kapso_button", "Ver mi publicación", 200,
           extra={"button": {"text": "Ver mi publicación"}})
@@ -283,8 +335,11 @@ def test_no_genera_si_ya_respondio_o_es_boton(entorno):
     A.tick()
     assert e.llamadas == []
     assert e.kapso.enviados == []
-    filas = e.q("SELECT telefono, estado FROM asistente_borradores")
-    assert filas == [("573004445566", "ignorado")]
+    filas = e.q("SELECT telefono, estado, accion FROM asistente_borradores ORDER BY id")
+    # El "Vale" de Fabricio queda registrado como respuesta manual, pero es
+    # trivial: no se gasta una consulta de aprendizaje.
+    assert filas == [("573004445566", "ignorado", "ignorar"),
+                     (PROP, "respondido", "manual")]
 
 
 @pytestmark_db
@@ -403,3 +458,62 @@ def test_webhook_kapso_operador_no_se_desvia_a_staging(monkeypatch):
     r = c.post("/webhook/kapso", json=body(PROP))
     assert r.get_json() == {"status": "forwarded-to-staging"}
     assert desviados == [PROP] and procesados == [OP]
+
+
+@pytestmark_db
+def test_aprende_de_respuesta_sin_borrador_y_con_historial(entorno):
+    """Fabricio responde en segundos (sin borrador): igual se aprende el dato
+    nuevo. El aprendizaje recibe los casos recientes para ver patrones."""
+    e = entorno
+    e.msg(OP, "IN", "kapso_text", "hola", 3600)
+    # Caso anterior con borrador, ya respondido (para el historial).
+    e.msg(PROP, "IN", "kapso_text", "Ya le mando los datos", 900)
+    e.respuestas.append({"accion": "borrador",
+                         "texto": "Perfecto, quedo atento. Recuerde enviarme la matrícula.",
+                         "motivo": ""})
+    A.tick()
+    e.msg(PROP, "OUT", "kapso_text", "Perfecto, quedo atento", 700, origin="business_app")
+    e.respuestas.append({"es_regla_general": False, "cambio": "", "operaciones": []})
+    A.tick()
+    assert e.q("SELECT accion, estado FROM asistente_borradores ORDER BY id") == [
+        ("borrador", "respondido")]
+
+    # Pregunta nueva y Fabricio responde en segundos: no hay borrador.
+    e.msg(PROP, "IN", "kapso_text", "¿Ustedes tienen oficina?", 400)
+    e.msg(PROP, "OUT", "kapso_text", "Sí señora. Tenemos oficina en Chía", 390,
+          origin="business_app")
+    e.msg(PROP, "OUT", "kapso_text", "Edificio Offices Center, Cl. 11 #6A-56", 380,
+          origin="business_app")
+    n_llamadas = len(e.llamadas)
+    e.respuestas.append({"es_regla_general": True,
+                         "cambio": "Tenemos oficina en Chía",
+                         "operaciones": [{
+                             "tipo": "reemplazar", "seccion": "",
+                             "texto_anterior": "No tenemos oficina física (por ejemplo, no hay oficina en Zipaquirá).",
+                             "texto_nuevo": "Tenemos oficina en Chía."}]})
+    A.tick()
+    # No generó borrador (ya había respondido); aprendió del texto manual.
+    filas = e.q("SELECT accion, estado, final_texto FROM asistente_borradores ORDER BY id")
+    assert [f[:2] for f in filas] == [("borrador", "respondido"), ("manual", "respondido")]
+    assert "oficina en Chía" in filas[1][2] and "6A-56" in filas[1][2]
+    assert len(e.llamadas) == n_llamadas + 1
+    contenido = e.llamadas[-1]["contenido"]
+    assert "No hubo borrador" in contenido
+    assert "# Casos recientes" in contenido
+    assert "Recuerde enviarme la matrícula" in contenido  # el caso anterior
+    cambio, texto = e.q("SELECT cambio, texto FROM asistente_guia "
+                        "ORDER BY version DESC LIMIT 1")[0]
+    assert cambio == "Tenemos oficina en Chía"
+    assert "- Tenemos oficina en Chía." in texto
+    assert "No tenemos oficina física" not in texto
+    assert "Petra solo cobra" in texto          # lo demás de la guía sigue intacto
+    assert "Ahora: Tenemos oficina en Chía." in e.kapso.enviados[-1][2]
+    assert "Aprendí algo" in e.kapso.enviados[-1][2]
+    # Aprender usa esfuerzo alto; redactar, medio. Sin caché en los ejemplos.
+    assert e.llamadas[-1]["effort"] == "high"
+    assert e.llamadas[0]["effort"] == "medium"
+    assert all("cache_control" not in b for b in e.llamadas[0]["system"])
+
+    # Un tick más no repite el aprendizaje.
+    A.tick()
+    assert len(e.llamadas) == n_llamadas + 1

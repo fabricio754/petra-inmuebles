@@ -12,8 +12,9 @@ Cómo aprende
 1. Ejemplos: todo lo que el operador envía a mano desde WhatsApp Business
    (origin=business_app en Kapso) se usa como ejemplo desde el borrador
    siguiente.
-2. Guía: cuando lo que el operador envió difiere del borrador, Claude decide
-   si la diferencia es una regla general. Si lo es, reescribe la guía
+2. Guía: cuando lo que el operador envió difiere del borrador (o respondió
+   sin borrador), Claude decide, mirando también los últimos casos, si hay
+   una regla general o un dato nuevo. Si lo hay, edita la guía viñeta por viñeta
    (tabla asistente_guia, versionada) y avisa. "deshaz" la revierte.
 
 Piezas
@@ -283,9 +284,22 @@ _SCHEMA_APRENDER = {
     "properties": {
         "es_regla_general": {"type": "boolean"},
         "cambio": {"type": "string"},
-        "guia_nueva": {"type": "string"},
+        "operaciones": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "tipo": {"type": "string", "enum": ["agregar", "reemplazar", "quitar"]},
+                    "seccion": {"type": "string"},
+                    "texto_anterior": {"type": "string"},
+                    "texto_nuevo": {"type": "string"},
+                },
+                "required": ["tipo", "seccion", "texto_anterior", "texto_nuevo"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["es_regla_general", "cambio", "guia_nueva"],
+    "required": ["es_regla_general", "cambio", "operaciones"],
     "additionalProperties": False,
 }
 
@@ -312,7 +326,7 @@ def costo_usd(usage):
                  / 1_000_000, 5)
 
 
-def _llamar_claude(system, contenido, schema, max_tokens=8000):
+def _llamar_claude(system, contenido, schema, max_tokens=8000, effort="medium"):
     """Una llamada con salida JSON. Devuelve (dict, usage).
 
     output_config/fallbacks van por extra_body para no depender de la
@@ -320,7 +334,7 @@ def _llamar_claude(system, contenido, schema, max_tokens=8000):
     se reintenta sin él."""
     import anthropic
     client = _cliente()
-    extra = {"output_config": {"effort": "medium",
+    extra = {"output_config": {"effort": effort,
                                "format": {"type": "json_schema", "schema": schema}},
              "fallbacks": "default"}
     kwargs = dict(model=MODELO, max_tokens=max_tokens, system=system,
@@ -456,8 +470,7 @@ def redactar(conn, tel, entradas, instruccion=None, previo=None):
     system = [
         {"type": "text", "text": _SYSTEM_BORRADOR + f"\n# Guía (versión {gv})\n{guia}"},
         {"type": "text",
-         "text": "# Ejemplos de conversaciones de Fabricio\n" + (ejemplos or "(todavía no hay)"),
-         "cache_control": {"type": "ephemeral"}},
+         "text": "# Ejemplos de conversaciones de Fabricio\n" + (ejemplos or "(todavía no hay)")},
     ]
     ahora = datetime.now(_TZ_CO).strftime("%A %d/%m/%Y %H:%M")
     partes = [
@@ -486,40 +499,129 @@ propietarios: tono, datos del negocio, qué ofrecer, qué evitar, cómo responde
 cierto tipo de pregunta) o es un CASO PUNTUAL (propio de este propietario o \
 de este momento).
 
-- Regla general: es_regla_general = true; guia_nueva = la guía COMPLETA \
-actualizada (conserva todo lo vigente que no se contradiga, integra lo nuevo \
-en pocas palabras, mismo formato de secciones y viñetas, sin crecer de más); \
-cambio = una línea en español simple para Fabricio, en primera persona, \
-diciendo qué aprendiste (ej. "Cuando preguntan quién dio el número, menciono \
-a la representante del conjunto").
+- Regla general: es_regla_general = true; cambio = una línea en español \
+simple para Fabricio, en primera persona, diciendo qué aprendiste (ej. \
+"Cuando preguntan quién dio el número, menciono a la representante del \
+conjunto"); operaciones = los cambios MÍNIMOS a la guía, viñeta por viñeta. \
+Nunca reescribas la guía entera. Cada operación es una de:
+  * "agregar": seccion = título de la sección SIN el "#" (si no existe, se \
+crea); texto_nuevo = la viñeta nueva SIN el "- "; texto_anterior = "".
+  * "reemplazar": texto_anterior = la viñeta vigente copiada EXACTA, SIN el \
+"- "; texto_nuevo = cómo queda; seccion = "".
+  * "quitar": texto_anterior = la viñeta vigente copiada EXACTA, SIN el "- "; \
+texto_nuevo = ""; seccion = "".
+Si lo nuevo contradice una viñeta vigente, reemplázala (no agregues otra).
 - Caso puntual o diferencia solo de redacción: es_regla_general = false, \
-guia_nueva = "", cambio = "".
+cambio = "", operaciones = [].
 Ante la duda, caso puntual. Nunca agregues datos que Fabricio no haya escrito.
+
+Puede que no haya propuesta del asistente (Fabricio respondió directo): en ese \
+caso busca DATOS NUEVOS del negocio o formas de responder que la guía no tenga \
+o que contradiga (por ejemplo, la guía dice algo y Fabricio dijo lo contrario: \
+corrige la guía con lo que dijo Fabricio).
+
+También recibes los casos recientes (propuesta → lo que Fabricio envió). Si una \
+misma diferencia se repite en varios casos (por ejemplo, Fabricio siempre \
+escribe más corto, o nunca agrega recordatorios), eso SÍ es regla general \
+aunque cada caso por separado parezca puntual.
 """
 
 
-def aprender(conn, tel, propuesta, final):
+MAX_CASOS_RECIENTES = 10
+
+
+def _casos_recientes(conn, excluir_id=None):
+    """Últimos casos ya resueltos: (propuesta, lo que envió Fabricio)."""
+    rows = conn.execute(
+        "SELECT accion, borrador, final_texto FROM asistente_borradores "
+        " WHERE estado = 'respondido' AND final_texto IS NOT NULL "
+        "   AND (%s::bigint IS NULL OR id <> %s) "
+        " ORDER BY id DESC LIMIT %s",
+        (excluir_id, excluir_id, MAX_CASOS_RECIENTES)).fetchall()
+    out = []
+    for accion, borrador, final in reversed(rows):
+        if accion == "borrador":
+            prop = (borrador or "")[:500]
+        elif accion == "pregunta":
+            prop = f"(preguntó a Fabricio: {(borrador or '')[:300]})"
+        else:
+            prop = "(sin borrador: Fabricio respondió directo)"
+        out.append(f"- Propuesta: {prop}\n  Fabricio envió: {(final or '')[:500]}")
+    return "\n".join(out)
+
+
+def aprender(conn, tel, propuesta, final, excluir_id=None):
     """Devuelve (cambio|None, costo)."""
     gv, guia = guia_vigente(conn)
     rows = conn.execute(
         "SELECT * FROM (" + _SQL_KAPSO + " ORDER BY fecha DESC LIMIT 30) x "
         "ORDER BY fecha ASC", (tel,)).fetchall()
     conv = _render_conversacion(rows, _revocados(conn, [tel]))
+    recientes = _casos_recientes(conn, excluir_id)
     contenido = (f"# Guía vigente (versión {gv})\n{guia}\n\n"
-                 f"# Conversación\n{conv}\n\n"
+                 f"# Casos recientes\n{recientes or '(ninguno todavía)'}\n\n"
+                 f"# Conversación de este caso\n{conv}\n\n"
                  f"# Lo que propuso el asistente\n{propuesta}\n\n"
                  f"# Lo que Fabricio envió de verdad\n{final}")
     res, usage = _llamar_claude(_SYSTEM_APRENDER, contenido, _SCHEMA_APRENDER,
-                                max_tokens=16000)
+                                max_tokens=16000, effort="high")
     costo = costo_usd(usage)
-    nueva = (res.get("guia_nueva") or "").strip()
     cambio = (res.get("cambio") or "").strip()
-    if not (res.get("es_regla_general") and nueva and cambio) or nueva == guia.strip():
+    if not (res.get("es_regla_general") and cambio):
+        return None, costo
+    nueva, detalle = aplicar_operaciones(guia, res.get("operaciones") or [])
+    if not detalle or nueva.strip() == guia.strip():
         return None, costo
     conn.execute(
         "INSERT INTO asistente_guia (texto, origen, cambio) "
         "VALUES (%s, 'aprendizaje', %s)", (nueva, cambio[:500]))
-    return cambio, costo
+    return cambio + "\n\n" + "\n".join(detalle), costo
+
+
+def _vineta(linea):
+    t = linea.strip()
+    return t[2:].strip() if t.startswith("- ") else None
+
+
+def aplicar_operaciones(guia, operaciones):
+    """Aplica cambios viñeta por viñeta. Devuelve (guía nueva, detalle legible).
+    Las operaciones que no encuentran su viñeta se ignoran."""
+    lineas = guia.rstrip("\n").split("\n")
+    detalle = []
+    for op in operaciones:
+        tipo = (op.get("tipo") or "").strip()
+        ant = (op.get("texto_anterior") or "").strip().lstrip("- ").strip()
+        nuevo = (op.get("texto_nuevo") or "").strip().lstrip("- ").strip()
+        if tipo in ("reemplazar", "quitar"):
+            idx = next((i for i, l in enumerate(lineas)
+                        if _vineta(l) is not None and _norm(_vineta(l)) == _norm(ant)), None)
+            if idx is None or not ant:
+                log.warning("[asistente] viñeta no encontrada (%s): %r", tipo, ant[:80])
+                continue
+            if tipo == "quitar":
+                del lineas[idx]
+                detalle.append(f"➖ Quité: {ant}")
+            elif nuevo and _norm(nuevo) != _norm(ant):
+                lineas[idx] = f"- {nuevo}"
+                detalle.append(f"✏️ Antes: {ant}\n   Ahora: {nuevo}")
+        elif tipo == "agregar" and nuevo:
+            if any(_vineta(l) is not None and _norm(_vineta(l)) == _norm(nuevo)
+                   for l in lineas):
+                continue
+            sec = (op.get("seccion") or "").strip().lstrip("#").strip() or "Aprendido"
+            i_sec = next((i for i, l in enumerate(lineas)
+                          if l.startswith("#") and _norm(l.lstrip("#")) == _norm(sec)), None)
+            if i_sec is None:
+                lineas += ["", f"# {sec}", f"- {nuevo}"]
+            else:
+                fin = i_sec + 1
+                while fin < len(lineas) and not lineas[fin].startswith("#"):
+                    fin += 1
+                while fin > i_sec + 1 and not lineas[fin - 1].strip():
+                    fin -= 1
+                lineas.insert(fin, f"- {nuevo}")
+            detalle.append(f"➕ Agregué: {nuevo}")
+    return "\n".join(lineas) + "\n", detalle
 
 
 # =============================================================================
@@ -755,7 +857,8 @@ def _procesar_respuestas(conn):
             "   AND id > %s AND (%s::bigint IS NULL OR id < %s) ORDER BY id",
             (tel, ultimo_in, prox_in, prox_in)).fetchall()
         revocados = _revocados(conn, [tel])
-        outs = [o for o in outs if o[1] != "kapso_revoke" and o[5] not in revocados]
+        outs = [o for o in outs
+                if o[1] not in ("kapso_revoke", "kapso_edit") and o[5] not in revocados]
         if not outs:
             continue
         if outs[-1][4] > datetime.now(timezone.utc) - timedelta(seconds=ESPERA_RESPUESTA_SEG):
@@ -764,20 +867,111 @@ def _procesar_respuestas(conn):
         sim = similitud(borrador, final) if accion == "borrador" else 0.0
         conn.execute(
             "UPDATE asistente_borradores SET estado='respondido', final_texto=%s, "
-            "final_at=%s, similitud=%s, actualizado_en=NOW() WHERE id=%s",
-            (final, outs[-1][4], sim, bid))
+            "final_at=%s, similitud=%s, primer_out_id=%s, ultimo_out_id=%s, "
+            "actualizado_en=NOW() WHERE id=%s",
+            (final, outs[-1][4], sim, outs[0][0], outs[-1][0], bid))
         conn.commit()
         if sim >= SIMILITUD_SIN_CAMBIOS:
             continue
         propuesta = (borrador if accion == "borrador"
                      else f"(No redactó borrador; le preguntó a Fabricio: {borrador})")
         try:
-            cambio, costo = aprender(conn, tel, propuesta, final)
+            cambio, costo = aprender(conn, tel, propuesta, final, excluir_id=bid)
             conn.execute("UPDATE asistente_borradores SET costo_aprendizaje_usd=%s "
                          "WHERE id=%s", (costo, bid))
             conn.commit()
         except Exception:
             log.exception("[asistente] aprender fallo id=%s", bid)
+            conn.rollback()
+            continue
+        if cambio:
+            _avisar(f"📘 Aprendí algo: {cambio}\n\nSi no te gusta, escribe *deshaz*.")
+
+
+MAX_MANUALES_POR_TICK = 3
+
+
+def es_respuesta_trivial(texto):
+    """'Vale', 'Ok', 'Con gusto'…: no vale la pena una consulta de aprendizaje."""
+    t = _norm(texto)
+    return len(t.split()) <= 3 and not any(c.isdigit() for c in t)
+
+
+def _desde_manuales(conn, desde):
+    """Desde cuándo se aprende de respuestas sin borrador. Arranca en la
+    activación del asistente (repasa una vez lo anterior a este cambio)."""
+    row = conn.execute(
+        "SELECT valor FROM meta WHERE clave='asistente_manual_desde'").fetchone()
+    if row and row[0]:
+        return datetime.fromisoformat(row[0])
+    conn.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_manual_desde', %s) "
+                 "ON CONFLICT (clave) DO NOTHING", (desde.isoformat(),))
+    conn.commit()
+    return desde
+
+
+def _procesar_manuales(conn, desde):
+    """Aprende de lo que Fabricio envió a mano sin que hubiera borrador
+    (respondió antes que el asistente, o escribió él primero)."""
+    op = operador_tel()
+    outs = conn.execute(
+        "SELECT m.id, m.telefono, m.tipo, m.resumen, m.payload, m.fecha, m.wa_msg_id "
+        "  FROM mensajes m "
+        " WHERE left(m.tipo, 6) = 'kapso_' AND m.direccion = 'OUT' "
+        "   AND m.tipo NOT IN ('kapso_revoke', 'kapso_edit') "
+        "   AND m.payload->'message'->'kapso'->>'origin' = 'business_app' "
+        "   AND m.fecha > %s "
+        "   AND regexp_replace(m.telefono, '[^0-9]', '', 'g') <> %s "
+        "   AND " + _NO_IGNORADO + " "
+        "   AND NOT EXISTS (SELECT 1 FROM asistente_borradores b "
+        "        WHERE b.telefono = m.telefono AND b.primer_out_id IS NOT NULL "
+        "          AND m.id BETWEEN b.primer_out_id AND b.ultimo_out_id) "
+        "   AND NOT EXISTS (SELECT 1 FROM asistente_borradores b "
+        "        WHERE b.telefono = m.telefono "
+        "          AND b.estado IN ('nuevo', 'enviado_operador', 'pendiente_ventana') "
+        "          AND m.id > b.ultimo_in_id) "
+        " ORDER BY m.telefono, m.id", (desde, op)).fetchall()
+    por_tel = {}
+    for o in outs:
+        por_tel.setdefault(o[1], []).append(o)
+    hechos = 0
+    ahora = datetime.now(timezone.utc)
+    for tel, lista in por_tel.items():
+        if hechos >= MAX_MANUALES_POR_TICK:
+            break
+        primero = lista[0][0]
+        prox_in = conn.execute(
+            "SELECT MIN(id) FROM mensajes WHERE telefono=%s AND left(tipo,6)='kapso_' "
+            "   AND direccion='IN' AND id > %s", (tel, primero)).fetchone()[0]
+        seg = [o for o in lista if prox_in is None or o[0] < prox_in]
+        if prox_in is None and seg[-1][5] > ahora - timedelta(seconds=ESPERA_RESPUESTA_SEG):
+            continue  # todavía puede estar escribiendo
+        revocados = _revocados(conn, [tel])
+        vivos = [o for o in seg if o[6] not in revocados]
+        final = "\n\n".join(texto_de(t, r, p) for _i, _t, t, r, p, _f, _w in vivos).strip()
+        ultimo_in = conn.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM mensajes WHERE telefono=%s "
+            "   AND left(tipo,6)='kapso_' AND direccion='IN' AND id < %s",
+            (tel, primero)).fetchone()[0]
+        bid = conn.execute(
+            "INSERT INTO asistente_borradores (telefono, ultimo_in_id, accion, estado, "
+            " final_texto, final_at, primer_out_id, ultimo_out_id, modelo) "
+            "VALUES (%s,%s,'manual','respondido',%s,%s,%s,%s,%s) RETURNING id",
+            (tel, ultimo_in, final, seg[-1][5], seg[0][0], seg[-1][0], MODELO)
+        ).fetchone()[0]
+        conn.commit()
+        if not final or es_respuesta_trivial(final):
+            continue
+        hechos += 1
+        try:
+            cambio, costo = aprender(
+                conn, tel, "(No hubo borrador: Fabricio respondió directo)", final,
+                excluir_id=bid)
+            conn.execute("UPDATE asistente_borradores SET costo_aprendizaje_usd=%s "
+                         "WHERE id=%s", (costo, bid))
+            conn.commit()
+        except Exception:
+            log.exception("[asistente] aprender (manual) fallo id=%s", bid)
             conn.rollback()
             continue
         if cambio:
@@ -797,6 +991,7 @@ def tick():
             desde = _activacion(conn)
             _procesar_respuestas(conn)
             _generar_nuevos(conn, desde)
+            _procesar_manuales(conn, _desde_manuales(conn, desde))
     except Exception:
         log.exception("[asistente] tick fallo")
     finally:
