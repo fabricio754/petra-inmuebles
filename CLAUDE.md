@@ -53,3 +53,39 @@ Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains). Cuota Rend
 El scheduler (`app/scheduler.py`) corre únicamente en `petra-inmuebles` (prod). En `petra-staging` está apagado por env var `SCHEDULER_ENABLED=0`. Esto evita que un deploy de pruebas reenvíe mensajes reales o dispare tareas periódicas duplicadas.
 
 **No lo prendas en staging** sin asegurarte de que la whitelist y la DB estén aisladas de prod.
+
+## Feature flags
+
+El proyecto ya tiene un sistema de feature flags DB-driven. **No inventes uno nuevo con env vars.**
+
+- Función: `_flag(nombre, default=False)` en `app/petra_panel.py:10657`.
+- Cachea 30 segundos para no hammer DB.
+- Tabla: `petra_flags` (columnas: nombre, activo, categoria, descripcion, updated_at).
+- UI: `/panel/petra/flags` en el panel admin — toggle con PIN.
+
+**Uso típico desde cualquier módulo:**
+```python
+from app.petra_panel import _flag
+if _flag("nuevo_flujo_anunciantes"):
+    # código nuevo
+else:
+    # código viejo
+```
+
+**Para agregar un flag nuevo:**
+1. `INSERT INTO petra_flags (nombre, activo, categoria, descripcion) VALUES (...)` en una migración, O
+2. Usarlo directo con `_flag("X", default=False)` — si no existe en DB, devuelve el default.
+
+Después de un toggle manual en DB, llamar `_flags_cache_bust()` o esperar 30s.
+
+## Rollback de deploys en Render
+
+Si un deploy rompe prod:
+1. Dashboard de Render → servicio `petra-inmuebles-prod` → tab **Deploys**.
+2. Encontrar el último deploy que decía **Live** antes del malo.
+3. Click en los 3 puntitos → **Rollback to this deploy**.
+4. ~30 segundos y vuelve la versión anterior.
+
+**Sirve cuando** un merge a main pasa CI pero rompe algo que CI no detectó (ej. interacción con Kapso, UI rota en el panel, caso edge no cubierto por tests).
+
+**No sirve para** rollback de DB — si el deploy malo escribió basura en la base, el rollback de código no la limpia. Para eso usar Point-in-Time Recovery (3 días de ventana).
