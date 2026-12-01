@@ -1835,7 +1835,8 @@ def kit_marcar_enviado(cid):
                 (cid,),
             ).fetchone()
             if qr_row and qr_row[0]:
-                qr_url = f"https://petra-inmuebles.onrender.com/qr/{qr_row[0]}"
+                _base = os.environ.get("PUBLIC_BASE_URL", "https://panel.soypetra.com").rstrip("/")
+                qr_url = f"{_base}/qr/{qr_row[0]}"
         except Exception:
             pass
         # Video "cómo usar QR" si está cargado
@@ -2667,7 +2668,7 @@ def admin_enviar_plantilla_volvemos():
                     "parameters": [{
                         "type": "image",
                         "image": {
-                            "link": "https://petra-inmuebles.onrender.com/static/petra_volvemos.png",
+                            "link": f"{os.environ.get('PUBLIC_BASE_URL', 'https://panel.soypetra.com').rstrip('/')}/static/petra_volvemos.png",
                         },
                     }],
                 }],
@@ -5755,7 +5756,7 @@ def _construir_meta_components(tpl, access_token, app_id, usar_url=False):
                     base = ""
                 if not base:
                     base = (os.environ.get("PUBLIC_BASE_URL") or
-                            "https://petra-inmuebles.onrender.com").rstrip("/")
+                            "https://panel.soypetra.com").rstrip("/")
                 hurl = base + hurl
             # Meta rechaza header media (IMAGE/VIDEO/DOCUMENT) con
             # `example.header_url` en varias categorías/configs — exige
@@ -7210,7 +7211,7 @@ def _reescribir_media_url_para_meta(url):
         except Exception:
             pass
         return (os.environ.get("PUBLIC_BASE_URL") or
-                "https://petra-inmuebles.onrender.com").rstrip("/")
+                "https://panel.soypetra.com").rstrip("/")
 
     # Path relativo → absolutizar
     if url.startswith("/"):
@@ -7236,7 +7237,7 @@ def _reescribir_media_url_para_meta(url):
                 base = ""
         if not base:
             base = (os.environ.get("PUBLIC_BASE_URL") or
-                    "https://petra-inmuebles.onrender.com").rstrip("/")
+                    "https://panel.soypetra.com").rstrip("/")
         base = base.rstrip("/")
         return f"{base}/petra-media/{path}"
     except Exception:

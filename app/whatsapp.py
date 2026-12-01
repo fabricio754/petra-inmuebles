@@ -24,7 +24,7 @@ PHONE_NUMBER_ID = os.environ.get("META_PHONE_NUMBER_ID", "")
 DRY_RUN = not (ACCESS_TOKEN and PHONE_NUMBER_ID)
 
 # Dirección pública del bot, para enlazar la política de datos (/privacidad).
-PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://petra-inmuebles.onrender.com").rstrip("/")
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "https://panel.soypetra.com").rstrip("/")
 
 # Formularios nativos de WhatsApp (Flows) del crédito. JSON en flows/.
 # Si no hay IDs configurados, el bot pregunta por chat (bot.py).

@@ -1138,7 +1138,7 @@ def tool_generar_qr_edificio():
             (json.dumps([edif_id]), c[0]),
         )
         petra_core.avanzar_estado_agente(conn, c[0], "kit_asignado")
-    base_url = os.environ.get("PUBLIC_BASE_URL", "https://petra-inmuebles.onrender.com")
+    base_url = os.environ.get("PUBLIC_BASE_URL", "https://panel.soypetra.com")
     qr_url = f"{base_url}/petra/edificios/{edif_id}/qr.png"
     wa_url = f"https://wa.me/{os.environ.get('WA_PILOT_PHONE_NUMBER','').lstrip('+')}?text=Hola%20quiero%20publicar%20en%20{slug}"
     return jsonify({
