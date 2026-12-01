@@ -40,11 +40,13 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 Hoy el repo `petra-inmuebles` levanta **Panel + Bot Petra en el mismo deploy** (una app Flask). No son servicios separados, aunque el panel se ve como una cosa aparte.
 
 Servicios activos:
-- `petra-inmuebles` (prod) — rama `main` → petra-inmuebles.onrender.com
+- `petra-inmuebles-prod` (prod) — rama `main` → petra-inmuebles.onrender.com + panel.soypetra.com
 - `petra-staging` (pruebas) — rama `develop` → petra-staging.onrender.com
-- Postgres `massi-db` — **compartida entre prod y staging** (riesgo: un rompimiento en staging voltea prod).
+- `petra-web-prod` (landing) — rama `main` → soypetra.com
+- `petra-social-api-prod` (API redes) — rama `main` → petra-social-api.onrender.com
+- Postgres `petra-db-prod` — **compartida entre prod y staging** (riesgo: un rompimiento en staging voltea prod).
 
-Dominios: la landing vive en `soypetra.com` (repo `petra-web`, servicio `petra-web`).
+Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains). Cuota Render: 2/2 custom domains usados en el plan gratis.
 
 ## Scheduler sólo en prod
 
