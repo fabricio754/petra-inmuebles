@@ -6,14 +6,16 @@ on:
   pull_request:
     paths:
       - "app/**"
+      - "tests/**"
       - "requirements.txt"
-      - ".github/workflows/evals-e2e.yml"
+      - ".github/workflows/**"
   push:
     branches: [main]
     paths:
       - "app/**"
+      - "tests/**"
       - "requirements.txt"
-      - ".github/workflows/evals-e2e.yml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 jobs:

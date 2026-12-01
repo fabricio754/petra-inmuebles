@@ -1,0 +1,82 @@
+name: Tests Python (pytest)
+
+# Corre pytest tests/ contra una Postgres fresca.
+# Complementa evals-e2e.yml, que solo corre goldens de LLM.
+on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/pytest.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/pytest.yml"
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: petra
+          POSTGRES_PASSWORD: petra
+          POSTGRES_DB: petra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U petra"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://petra:petra@localhost:5432/petra_test
+      PETRA_V3: "1"
+      PETRA_TOOLCALLING_KIT: "0"
+      PETRA_TOOLCALLING_CAPACITACION: "0"
+      SCHEDULER_ENABLED: "0"
+      WA_TOKEN: "test-token-fake"
+      WA_PHONE_ID: "test-phone-id"
+      PANEL_TOKEN: "test-panel-token"
+      ANTHROPIC_API_KEY: "test-key-not-used"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Esperar postgres
+        run: |
+          for i in {1..30}; do
+            pg_isready -h localhost -p 5432 -U petra && break
+            echo "Esperando postgres..."
+            sleep 2
+          done
+
+      - name: Cargar schema (tolerante — schema.sql tiene gotchas conocidos)
+        run: |
+          PGPASSWORD=petra psql -h localhost -U petra -d petra_test \
+            -f app/schema.sql -v ON_ERROR_STOP=0 || true
+
+      - name: Correr pytest
+        run: python -m pytest tests/ -v --tb=short
