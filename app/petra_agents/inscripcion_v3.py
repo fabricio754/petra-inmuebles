@@ -452,7 +452,7 @@ def _felicitar_y_marcar_inscrito(conn, cid, telefono, meta):
             from app import petra_wa as _pwa_vale
             panel_token = (_os.environ.get("PANEL_TOKEN") or "").strip()
             host = (_os.environ.get("PUBLIC_HOST")
-                    or "https://petra-inmuebles.onrender.com")
+                    or "https://panel.soypetra.com")
             link_panel = f"{host}/panel/petra/agente/{cid}"
             if panel_token:
                 link_panel += f"?token={panel_token}"

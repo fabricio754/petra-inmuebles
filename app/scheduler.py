@@ -821,7 +821,8 @@ def _petra_auto_marcar_kits_enviados():
                         (cid,),
                     ).fetchone()
                     if qr_row and qr_row[0]:
-                        qr_url = f"https://petra-inmuebles.onrender.com/qr/{qr_row[0]}"
+                        _base = os.environ.get("PUBLIC_BASE_URL", "https://panel.soypetra.com").rstrip("/")
+                        qr_url = f"{_base}/qr/{qr_row[0]}"
                 except Exception:
                     pass
                 vid_row = conn.execute(

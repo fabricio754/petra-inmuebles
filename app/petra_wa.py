@@ -248,7 +248,7 @@ def _normalizar_url_publica(url):
     if url.startswith(("http://", "https://")):
         return url
     base = (os.environ.get("PETRA_PUBLIC_BASE_URL") or
-            "https://petra-inmuebles.onrender.com").rstrip("/")
+            "https://panel.soypetra.com").rstrip("/")
     if not url.startswith("/"):
         url = "/" + url
     return base + url

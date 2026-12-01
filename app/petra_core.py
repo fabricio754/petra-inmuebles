@@ -1542,8 +1542,9 @@ def servir_qr_edificio(edif_id):
         return jsonify({"error": "edificio no encontrado"}), 404
     slug = row[0]
     base = os.environ.get("WA_PILOT_PHONE_NUMBER", "").lstrip("+")
+    _public_base = os.environ.get("PUBLIC_BASE_URL", "https://panel.soypetra.com").rstrip("/")
     wa_url = f"https://wa.me/{base}?text=Hola%20quiero%20publicar%20en%20{slug}" if base \
-             else f"https://petra-inmuebles.onrender.com/petra/qr/{slug}"
+             else f"{_public_base}/petra/qr/{slug}"
     png = generar_qr_png_bytes(wa_url)
     return send_file(io.BytesIO(png), mimetype="image/png",
                      as_attachment=False,
