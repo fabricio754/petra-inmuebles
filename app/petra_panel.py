@@ -10649,36 +10649,12 @@ def _run_funnels():
 # FEATURE FLAGS — switches on/off desde /panel/petra/flags
 # =============================================================================
 
-import time as _time
-_FLAGS_CACHE = {"data": {}, "ts": 0.0, "ttl": 30.0}
-
-
-def _flag(nombre, default=False):
-    """Lee un feature flag. Cachea 30s para no hammer DB en hot paths.
-    Si el flag no existe en DB, devuelve `default`.
-    Uso típico:
-        from app.petra_panel import _flag
-        if _flag("disparador_viernes_propietarios"):
-            ...
-    """
-    now = _time.time()
-    cache = _FLAGS_CACHE
-    if now - cache["ts"] > cache["ttl"] or not cache["data"]:
-        try:
-            with _db._conexion_directa(timeout=3) as conn:
-                rows = conn.execute(
-                    "SELECT nombre, activo FROM petra_flags").fetchall()
-            cache["data"] = {r[0]: bool(r[1]) for r in rows}
-            cache["ts"] = now
-        except Exception:
-            # Si falla la DB, usar lo que haya cacheado (o default)
-            pass
-    return cache["data"].get(nombre, default)
-
-
-def _flags_cache_bust():
-    """Fuerza la próxima lectura a ir a DB. Se llama después de toggle."""
-    _FLAGS_CACHE["ts"] = 0.0
+# Feature flags: implementación movida a app/panel/flags.py.
+# Re-exports para mantener compatibilidad con imports viejos
+# (from app.petra_panel import _flag).
+from app.panel.flags import flag as _flag  # noqa: E402,F401
+from app.panel.flags import cache_bust as _flags_cache_bust  # noqa: E402,F401
+from app.panel.flags import _FLAGS_CACHE  # noqa: E402,F401
 
 
 @petra_panel_bp.get("/flags")

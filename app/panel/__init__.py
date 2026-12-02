@@ -18,4 +18,9 @@ Cada extracción debe:
 3. Pasar pytest + evals + probar la ruta migrada en el panel real.
 
 Hoy este módulo no se carga en app.server.
+
+Primer pedazo extraído:
+- app/panel/flags.py — feature flags DB-driven (antes en petra_panel.py).
 """
+
+from app.panel.flags import flag, cache_bust  # noqa: F401
