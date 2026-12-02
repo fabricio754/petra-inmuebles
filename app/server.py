@@ -15,6 +15,28 @@ socket.setdefaulttimeout(20)
 
 load_dotenv()  # debe cargar antes de importar módulos que leen env al importar
 
+# Sentry (opt-in): si SENTRY_DSN está seteado, captura excepciones no
+# atrapadas y las manda a Sentry. Sin la env var queda dormido — no
+# consume recursos ni rompe nada. Ver CLAUDE.md sección "Observabilidad".
+_SENTRY_DSN = (os.environ.get("SENTRY_DSN") or "").strip()
+if _SENTRY_DSN:
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.flask import FlaskIntegration
+        sentry_sdk.init(
+            dsn=_SENTRY_DSN,
+            integrations=[FlaskIntegration()],
+            environment=os.environ.get("SENTRY_ENV", "prod"),
+            release=os.environ.get("RENDER_GIT_COMMIT", "")[:12] or None,
+            # Sample rates conservadores para no agotar el free tier (5k events/mes).
+            traces_sample_rate=0.0,  # performance tracing off por ahora
+            profiles_sample_rate=0.0,
+            send_default_pii=False,  # no mandar IPs ni cookies
+        )
+    except Exception:
+        # Fallo del setup no debe tirar la app: logueo y sigo.
+        logging.getLogger("petra").exception("[sentry] init falló, sigo sin tracking")
+
 from flask import Flask, request, jsonify, render_template
 
 from app import scheduler, webhook_worker
