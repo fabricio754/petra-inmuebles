@@ -104,6 +104,30 @@ _TOOLS = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "crear_conjunto",
+        "description": (
+            "Crea un CONJUNTO nuevo. No necesita QR instalado: la agente puede "
+            "mandar primero el inventario, después el video de zonas comunes "
+            "y al final la evidencia del QR (se marcan con actualizar_conjunto "
+            "y agregar_media). Si no se pasa codigo, asigna el siguiente libre "
+            "desde 1052 (del 1001 al 1051 se manejan a mano). Devuelve el "
+            "código creado."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "nombre": {"type": "string"},
+                "ciudad": {"type": "string"},
+                "barrio": {"type": "string"},
+                "direccion": {"type": "string"},
+                "ubicacion_maps": {"type": "string", "description": "Link de Google Maps."},
+                "notas": {"type": "string"},
+                "codigo": {"type": "string", "description": "Opcional. Si no se pasa, se asigna solo (>= 1052)."},
+            },
+            "required": ["nombre"],
+        },
+    },
+    {
         "name": "asignar_codigo",
         "description": (
             "Asigna un código de conjunto (ej. '1024') a una agente por su "
@@ -266,14 +290,15 @@ _TOOLS = [
     {
         "name": "actualizar_conjunto",
         "description": (
-            "Actualiza datos del CONJUNTO (lugar). Campos soportados: "
-            "nombre, ciudad, barrio, direccion, ubicacion_maps, "
-            "fecha_activacion (ISO YYYY-MM-DD), envio_fotos_inventario "
-            "(bool), envio_qr_instalado (bool, foto o video del QR ya instalado), "
-            "envio_zonas_comunes (bool, foto o video de zonas comunes), "
-            "envio_frente_conjunto (bool, foto o video del frente del conjunto), "
-            "envio_videos_conjunto (bool, legacy), "
-            "envio_inventario_inmueble (bool, legacy), notas."
+            "Actualiza datos del CONJUNTO (lugar). Campos: nombre, ciudad, "
+            "barrio, direccion, ubicacion_maps, fecha_activacion (YYYY-MM-DD), "
+            "notas. Flags de lo que la agente ya envió (true/false): "
+            "envio_fotos_inventario (inventario / libro de anuncios), "
+            "envio_qr_instalado (foto o video del QR ya instalado), "
+            "envio_zonas_comunes (foto o video de zonas comunes), "
+            "envio_frente_conjunto (foto o video del frente del conjunto). "
+            "Viejos, no usar en registros nuevos: envio_videos_conjunto, "
+            "envio_inventario_inmueble."
         ),
         "inputSchema": {
             "type": "object",
@@ -449,6 +474,69 @@ _TOOLS = [
             "type": "object",
             "properties": {"codigo_inmueble": {"type": "string"}},
             "required": ["codigo_inmueble"],
+        },
+    },
+    {
+        "name": "registrar_incentivo",
+        "description": (
+            "Registra un incentivo ganado por una Agente Petra (queda pendiente "
+            "de pago). Tipos y valor por defecto: libro_anuncios $20.000 (uno "
+            "por conjunto y mes; pide codigo_conjunto), video_zonas_comunes "
+            "$50.000 (pide codigo_conjunto), instalacion_qr $50.000 (pide "
+            "codigo_conjunto), visita_inmueble $50.000 (pide codigo_inmueble), "
+            "referir_agente $20.000 (pide telefono_referida: la mamá que "
+            "refirió). Si ya hay uno igual devuelve ya_existe; para video, QR y "
+            "visita se puede repetir con forzar=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "telefono": {"type": "string", "description": "Teléfono de la agente que gana el incentivo."},
+                "tipo": {"type": "string", "enum": ["libro_anuncios", "video_zonas_comunes",
+                         "instalacion_qr", "visita_inmueble", "referir_agente"]},
+                "codigo_conjunto": {"type": "string"},
+                "codigo_inmueble": {"type": "string", "description": "Ej. 'P0165'."},
+                "telefono_referida": {"type": "string", "description": "Solo referir_agente."},
+                "fecha": {"type": "string", "description": "YYYY-MM-DD. Default: hoy. En libro_anuncios define el mes."},
+                "valor": {"type": "integer", "description": "En pesos. Default: el de la tabla."},
+                "nota": {"type": "string"},
+                "forzar": {"type": "boolean"},
+            },
+            "required": ["telefono", "tipo"],
+        },
+    },
+    {
+        "name": "marcar_incentivo_pagado",
+        "description": (
+            "Marca uno o varios incentivos como pagados. fecha_pago YYYY-MM-DD "
+            "(default hoy). Con fecha_pago vacía (\"\") los vuelve a dejar "
+            "pendientes."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "incentivo_id": {"type": "integer"},
+                "incentivo_ids": {"type": "array", "items": {"type": "integer"}},
+                "fecha_pago": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "listar_incentivos",
+        "description": (
+            "Lista incentivos con filtros y devuelve totales por agente "
+            "(total, pagado y pendiente = lo que se le debe)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "telefono": {"type": "string"},
+                "pagado": {"type": "boolean", "description": "true: solo pagados; false: solo pendientes."},
+                "desde": {"type": "string", "description": "Fecha del incentivo >= (YYYY-MM-DD)."},
+                "hasta": {"type": "string", "description": "Fecha del incentivo <= (YYYY-MM-DD)."},
+                "codigo_conjunto": {"type": "string"},
+                "tipo": {"type": "string"},
+            },
         },
     },
 ]
@@ -853,7 +941,9 @@ def _t_actualizar_agente(args):
 _TIPOS_MEDIA_VALIDOS = {
     "foto_conjunto", "foto_inmueble", "foto_agente",
     "video_conjunto", "video_inmueble", "video_agente",
-    "libro_arriendos", "libro_ventas", "documento", "otro",
+    "libro_arriendos", "libro_ventas",
+    "qr_instalado", "zonas_comunes", "frente_conjunto", "inventario",
+    "documento", "otro",
 }
 
 
@@ -988,13 +1078,7 @@ def _t_listar_media_conjunto(args):
     return {"codigo_conjunto": cod, "count": len(out), "media": out}
 
 
-_MEDIA_TIPOS_VALIDOS = {
-    "foto_conjunto", "foto_inmueble", "foto_agente",
-    "video_conjunto", "video_inmueble", "video_agente",
-    "libro_arriendos", "libro_ventas",
-    "qr_instalado", "zonas_comunes", "frente_conjunto", "inventario",
-    "documento", "otro",
-}
+_MEDIA_TIPOS_VALIDOS = _TIPOS_MEDIA_VALIDOS
 
 
 def _t_actualizar_media_tipo(args):
@@ -1353,6 +1437,270 @@ def _t_desactivar_inmueble(args):
                                    "campos": {"activo": False}})
 
 
+# ---------------------------------------------------------------------------
+# Conjuntos nuevos
+# ---------------------------------------------------------------------------
+
+# Del 1001 al 1051 se asignan a mano; los automáticos arrancan acá.
+_PRIMER_CODIGO_AUTO = 1052
+
+
+def _t_crear_conjunto(args):
+    nombre = (args.get("nombre") or "").strip()
+    if not nombre:
+        return {"error": "falta nombre"}
+    cod = (args.get("codigo") or "").strip()
+    extra = {k: ((args.get(k) or "").strip() or None)
+             for k in ("ciudad", "barrio", "direccion", "ubicacion_maps", "notas")}
+    with _db._conexion_directa(timeout=10) as conn:
+        nuevo = None
+        for _ in range(5):  # reintenta si otro proceso tomó el mismo código
+            if cod:
+                candidato = cod
+            else:
+                candidato = str(conn.execute(
+                    "SELECT n FROM generate_series(%s, 99999) AS n "
+                    " WHERE n::text NOT IN (SELECT codigo FROM conjuntos_visitante) "
+                    " ORDER BY n LIMIT 1", (_PRIMER_CODIGO_AUTO,)).fetchone()[0])
+            nuevo = conn.execute(
+                "INSERT INTO conjuntos_visitante "
+                "(codigo, nombre, ciudad, barrio, direccion, ubicacion_maps, notas) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (codigo) DO NOTHING RETURNING id",
+                (candidato, nombre, extra["ciudad"], extra["barrio"],
+                 extra["direccion"], extra["ubicacion_maps"], extra["notas"])).fetchone()
+            if nuevo or cod:
+                break
+        if not nuevo:
+            return {"error": f"codigo_ya_existe:{cod}" if cod else "sin_codigo_libre"}
+        conn.commit()
+    try:
+        from app.petra_visitante.router import _conjunto_cache_bust
+        _conjunto_cache_bust()
+    except Exception:
+        pass
+    log.info("[mcp] crear_conjunto codigo=%s nombre=%s", candidato, nombre)
+    return {"ok": True, "codigo": candidato, "conjunto_id": nuevo[0],
+            "nombre": nombre, "qr_instalado": False, **extra}
+
+
+# ---------------------------------------------------------------------------
+# Incentivos y pagos a agentes (qr.agente_incentivos, migración 008)
+# ---------------------------------------------------------------------------
+
+_INCENTIVOS = {  # tipo -> valor por defecto (pesos)
+    "libro_anuncios": 20000,
+    "video_zonas_comunes": 50000,
+    "instalacion_qr": 50000,
+    "visita_inmueble": 50000,
+    "referir_agente": 20000,
+}
+
+
+def _solo_digitos(tel):
+    return "".join(ch for ch in str(tel or "") if ch.isdigit())
+
+
+def _hoy_bogota():
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(hours=5)).date()
+
+
+def _fecha(v, campo):
+    from datetime import date
+    if v in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(v).strip()[:10])
+    except ValueError:
+        raise ValueError(f"{campo}_invalida:{v}")
+
+
+def _buscar_agente(conn, telefono):
+    """(contacto_id, telefono_guardado) de la agente, aceptando el número con
+    o sin 57 y con espacios/signos."""
+    d = _solo_digitos(telefono)
+    if not d:
+        return None
+    return conn.execute(
+        "SELECT c.id, c.telefono FROM petra_contacto_roles r "
+        "  JOIN petra_contactos c ON c.id = r.contacto_id "
+        " WHERE r.rol = 'agente_petra' "
+        "   AND regexp_replace(c.telefono, '[^0-9]', '', 'g') IN (%s, %s, %s) "
+        " LIMIT 1", (d, "57" + d, d[2:] if d.startswith("57") else d)).fetchone()
+
+
+def _t_registrar_incentivo(args):
+    tipo = (args.get("tipo") or "").strip()
+    if tipo not in _INCENTIVOS:
+        return {"error": f"tipo_invalido:{tipo}", "validos": sorted(_INCENTIVOS)}
+    try:
+        fecha = _fecha(args.get("fecha"), "fecha") or _hoy_bogota()
+        valor = _int_o_none(args.get("valor"), "valor")
+    except ValueError as e:
+        return {"error": str(e)}
+    if valor is None:
+        valor = _INCENTIVOS[tipo]
+    cod_conj = (args.get("codigo_conjunto") or "").strip()
+    cod_inm = (args.get("codigo_inmueble") or "").strip()
+    referida = _solo_digitos(args.get("telefono_referida")) or None
+    nota = (args.get("nota") or "").strip() or None
+    periodo = fecha.replace(day=1) if tipo == "libro_anuncios" else None
+    with _db._conexion_directa(timeout=10) as conn:
+        agente = _buscar_agente(conn, args.get("telefono"))
+        if not agente:
+            return {"error": f"agente_no_encontrada:{args.get('telefono')}"}
+        conjunto_id = inmueble_id = None
+        if cod_inm:
+            iid = _id_inmueble(conn, cod_inm)
+            if not iid:
+                return {"error": f"inmueble_no_encontrado:{cod_inm}"}
+            inmueble_id = iid
+            conjunto_id = conn.execute(
+                "SELECT conjunto_id FROM inmuebles_visitante WHERE id = %s",
+                (iid,)).fetchone()[0]
+        if cod_conj:
+            row = conn.execute("SELECT id FROM conjuntos_visitante WHERE codigo = %s",
+                               (cod_conj,)).fetchone()
+            if not row:
+                return {"error": f"conjunto_no_encontrado:{cod_conj}"}
+            conjunto_id = row[0]
+        if tipo in ("libro_anuncios", "video_zonas_comunes", "instalacion_qr") and not conjunto_id:
+            return {"error": "falta codigo_conjunto"}
+        if tipo == "visita_inmueble" and not inmueble_id:
+            return {"error": "falta codigo_inmueble"}
+        if tipo == "referir_agente" and not referida:
+            return {"error": "falta telefono_referida"}
+
+        # Duplicados: libro (conjunto+mes) y referida son únicos siempre; el
+        # resto se avisa y se puede forzar.
+        if tipo == "libro_anuncios":
+            dup = conn.execute(
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "   AND conjunto_id = %s AND periodo = %s", (tipo, conjunto_id, periodo)).fetchone()
+        elif tipo == "referir_agente":
+            dup = conn.execute(
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "   AND referida_telefono = %s", (tipo, referida)).fetchone()
+        elif args.get("forzar"):
+            dup = None
+        elif tipo == "visita_inmueble":
+            dup = conn.execute(
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "   AND inmueble_id = %s AND contacto_id = %s AND fecha = %s",
+                (tipo, inmueble_id, agente[0], fecha)).fetchone()
+        else:
+            dup = conn.execute(
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "   AND conjunto_id = %s", (tipo, conjunto_id)).fetchone()
+        if dup:
+            return {"error": "ya_existe", "incentivo_id": dup[0]}
+
+        nuevo = conn.execute(
+            "INSERT INTO qr.agente_incentivos "
+            "(contacto_id, telefono, tipo, conjunto_id, inmueble_id, "
+            " referida_telefono, fecha, periodo, valor, nota) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (agente[0], agente[1], tipo, conjunto_id, inmueble_id, referida,
+             fecha, periodo, valor, nota)).fetchone()
+        conn.commit()
+    log.info("[mcp] registrar_incentivo id=%s tipo=%s valor=%s", nuevo[0], tipo, valor)
+    return {"ok": True, "incentivo_id": nuevo[0], "telefono": agente[1],
+            "tipo": tipo, "valor": valor, "fecha": fecha.isoformat(),
+            "periodo": periodo.isoformat() if periodo else None,
+            "codigo_conjunto": cod_conj or None,
+            "codigo_inmueble": _codigo_inmueble(inmueble_id) if inmueble_id else None,
+            "telefono_referida": referida, "pagado": False}
+
+
+def _t_marcar_incentivo_pagado(args):
+    ids = list(args.get("incentivo_ids") or [])
+    if args.get("incentivo_id") is not None:
+        ids.append(args.get("incentivo_id"))
+    try:
+        ids = sorted({int(i) for i in ids})
+    except (TypeError, ValueError):
+        return {"error": "incentivo_id invalido"}
+    if not ids:
+        return {"error": "falta incentivo_id"}
+    fp = args.get("fecha_pago")
+    try:
+        fecha_pago = None if fp == "" else (_fecha(fp, "fecha_pago") or _hoy_bogota())
+    except ValueError as e:
+        return {"error": str(e)}
+    with _db._conexion_directa(timeout=10) as conn:
+        rows = conn.execute(
+            "UPDATE qr.agente_incentivos SET pagado_en = %s WHERE id = ANY(%s) "
+            "RETURNING id, valor", (fecha_pago, ids)).fetchall()
+        conn.commit()
+    hechos = sorted(r[0] for r in rows)
+    out = {"ok": bool(hechos), "actualizados": hechos,
+           "valor_total": sum(r[1] for r in rows),
+           "fecha_pago": fecha_pago.isoformat() if fecha_pago else None}
+    faltan = [i for i in ids if i not in hechos]
+    if faltan:
+        out["no_encontrados"] = faltan
+    return out
+
+
+def _t_listar_incentivos(args):
+    where, params = [], []
+    try:
+        desde = _fecha(args.get("desde"), "desde")
+        hasta = _fecha(args.get("hasta"), "hasta")
+    except ValueError as e:
+        return {"error": str(e)}
+    with _db._conexion_directa(timeout=10) as conn:
+        if args.get("telefono"):
+            agente = _buscar_agente(conn, args.get("telefono"))
+            d = _solo_digitos(args.get("telefono"))
+            where.append("(i.contacto_id = %s OR regexp_replace(i.telefono, '[^0-9]', '', 'g') IN (%s, %s))")
+            params += [agente[0] if agente else None, d, "57" + d]
+        if args.get("pagado") is not None:
+            where.append("i.pagado_en IS NOT NULL" if args.get("pagado") else "i.pagado_en IS NULL")
+        if desde:
+            where.append("i.fecha >= %s")
+            params.append(desde)
+        if hasta:
+            where.append("i.fecha <= %s")
+            params.append(hasta)
+        if args.get("codigo_conjunto"):
+            where.append("cv.codigo = %s")
+            params.append(str(args.get("codigo_conjunto")).strip())
+        if args.get("tipo"):
+            where.append("i.tipo = %s")
+            params.append(str(args.get("tipo")).strip())
+        rows = conn.execute(
+            "SELECT i.id, i.telefono, c.nombre, i.tipo, cv.codigo, i.inmueble_id, "
+            "       i.referida_telefono, i.fecha, i.periodo, i.valor, i.nota, i.pagado_en "
+            "  FROM qr.agente_incentivos i "
+            "  LEFT JOIN petra_contactos c ON c.id = i.contacto_id "
+            "  LEFT JOIN conjuntos_visitante cv ON cv.id = i.conjunto_id "
+            + (" WHERE " + " AND ".join(where) if where else "") +
+            " ORDER BY i.fecha DESC, i.id DESC LIMIT 1000", tuple(params)).fetchall()
+    items, por_agente = [], {}
+    for r in rows:
+        items.append({
+            "id": r[0], "telefono": r[1], "nombre": r[2], "tipo": r[3],
+            "codigo_conjunto": r[4],
+            "codigo_inmueble": _codigo_inmueble(r[5]) if r[5] else None,
+            "telefono_referida": r[6], "fecha": r[7].isoformat(),
+            "periodo": r[8].isoformat() if r[8] else None, "valor": r[9],
+            "nota": r[10], "pagado": r[11] is not None,
+            "pagado_en": r[11].isoformat() if r[11] else None,
+        })
+        a = por_agente.setdefault(r[1], {"telefono": r[1], "nombre": r[2],
+                                          "total": 0, "pagado": 0, "pendiente": 0,
+                                          "cantidad": 0})
+        a["cantidad"] += 1
+        a["total"] += r[9]
+        a["pagado" if r[11] is not None else "pendiente"] += r[9]
+    totales = sorted(por_agente.values(), key=lambda a: -a["pendiente"])
+    return {"count": len(items), "incentivos": items, "por_agente": totales,
+            "total_pendiente": sum(a["pendiente"] for a in totales),
+            "total_pagado": sum(a["pagado"] for a in totales)}
+
+
 _TOOL_FNS = {
     "listar_agentes": _t_listar_agentes,
     "ficha_agente": _t_ficha_agente,
@@ -1375,6 +1723,10 @@ _TOOL_FNS = {
     "ficha_inmueble": _t_ficha_inmueble,
     "actualizar_inmueble": _t_actualizar_inmueble,
     "desactivar_inmueble": _t_desactivar_inmueble,
+    "crear_conjunto": _t_crear_conjunto,
+    "registrar_incentivo": _t_registrar_incentivo,
+    "marcar_incentivo_pagado": _t_marcar_incentivo_pagado,
+    "listar_incentivos": _t_listar_incentivos,
 }
 
 
