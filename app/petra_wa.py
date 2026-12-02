@@ -92,27 +92,16 @@ def _en_whitelist(dest):
 
 
 def _post(payload):
-    # Modo STAGING: por default NO enviar a Meta. Excepción: si el destino
-    # está en la staging whitelist, SÍ enviamos — así los números de prueba
-    # (Fabricio, Sebas) reciben respuesta del código nuevo mientras los
-    # demás destinos siguen silenciados.
+    # Modo STAGING: NO enviar a Meta (silencio total). Se usa cuando se
+    # resucite un ambiente de pruebas con MODO_STAGING=1. Hoy ningún
+    # servicio lo tiene prendido (staging murió el 2026-12-01).
     import os as _os
     if (_os.environ.get("MODO_STAGING") or "").strip() == "1":
-        dest = payload.get("to") or payload.get("recipient") or ""
-        try:
-            from app.staging_router import esta_en_whitelist
-            if esta_en_whitelist(dest):
-                log.info("[petra_wa] 🧪 MODO_STAGING + whitelist → enviando a %s", dest)
-                # No early-return: dejar que el flujo normal haga el POST.
-            else:
-                log.info("[petra_wa] 🧪 MODO_STAGING to=%s type=%s — NO enviado a Meta",
-                         dest, payload.get("type"))
-                return {"ok": True, "staging_skip": True,
-                        "nota": "MODO_STAGING=1: envío silenciado"}
-        except Exception:
-            log.exception("[petra_wa] whitelist check fallo — silencio por default")
-            return {"ok": True, "staging_skip": True,
-                    "nota": "MODO_STAGING=1 + error check whitelist: silenciado"}
+        log.info("[petra_wa] 🧪 MODO_STAGING to=%s type=%s — NO enviado a Meta",
+                 payload.get("to") or payload.get("recipient") or "",
+                 payload.get("type"))
+        return {"ok": True, "staging_skip": True,
+                "nota": "MODO_STAGING=1: envío silenciado"}
     # Modo simulación: capturar en vez de enviar. El panel reutiliza TODO
     # el pipeline (router + flow + LLM) para probar sin WhatsApp real.
     if _is_simulating():
