@@ -422,27 +422,33 @@ def _marcar_estado_bienvenida(wamid, estado_meta, error_text=None):
         # No pisar si el nuevo tiene menor prioridad.
         if prio.get(nuevo, -1) < prio.get(actual, -1):
             # Pero sí actualizar el timestamp del nuevo si estaba vacío.
+            # Solo escribe si el timestamp falta (el reconciliador llama
+            # esto cada minuto: sin el guard reescribía filas sin cambios).
             cur.execute(
                 f"UPDATE petra_bienvenidas_enviadas "
-                f"   SET {col_ts} = COALESCE({col_ts}, NOW()) "
-                f" WHERE wamid = %s",
+                f"   SET {col_ts} = NOW() "
+                f" WHERE wamid = %s AND {col_ts} IS NULL",
                 (wamid,),
             )
         else:
             if nuevo == "fallido":
+                det = (error_text or "")[:500]
                 cur.execute(
                     "UPDATE petra_bienvenidas_enviadas "
                     "   SET estado = %s, failed_at = COALESCE(failed_at, NOW()), "
                     "       error_detalle = %s "
-                    " WHERE wamid = %s",
-                    (nuevo, (error_text or "")[:500], wamid),
+                    " WHERE wamid = %s "
+                    "   AND (estado IS DISTINCT FROM %s OR failed_at IS NULL "
+                    "        OR error_detalle IS DISTINCT FROM %s)",
+                    (nuevo, det, wamid, nuevo, det),
                 )
             else:
                 cur.execute(
                     f"UPDATE petra_bienvenidas_enviadas "
                     f"   SET estado = %s, {col_ts} = COALESCE({col_ts}, NOW()) "
-                    f" WHERE wamid = %s",
-                    (nuevo, wamid),
+                    f" WHERE wamid = %s "
+                    f"   AND (estado IS DISTINCT FROM %s OR {col_ts} IS NULL)",
+                    (nuevo, wamid, nuevo),
                 )
         conn.commit()
 
