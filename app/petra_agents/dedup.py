@@ -26,7 +26,7 @@ def ya_visto(wa_msg_id, telefono=None):
     try:
         with _db._conexion_directa(timeout=3) as conn:
             r = conn.execute(
-                "INSERT INTO petra_mensajes_vistos (wa_msg_id, telefono) "
+                "INSERT INTO qr.petra_mensajes_vistos (wa_msg_id, telefono) "
                 "VALUES (%s, %s) ON CONFLICT (wa_msg_id) DO NOTHING",
                 (wa_msg_id, telefono),
             )

@@ -21,7 +21,7 @@ def test_contratos_de_imports():
 # Tablas que ya viven en un schema de servicio (fase 1). El código del
 # servicio DUEÑO debe nombrarlas con el schema. `solo_en`: archivos/carpetas
 # del dueño (los demás servicios leen por la vista de public); None = todo
-# app/ (no quedan vistas).
+# app/ (no quedan vistas). `fuera_de`: el dueño es todo app/ menos eso.
 TABLAS_MOVIDAS = {
     "propietarios": {
         "tablas": ("asistente_borradores", "asistente_guia", "asistente_ignorados"),
@@ -32,6 +32,33 @@ TABLAS_MOVIDAS = {
                    "petra_kapso_numeros", "petra_contenidos", "petra_media_estacion",
                    "template_slots", "petra_disparadores"),
         "solo_en": ("app/petra_panel.py", "app/panel/"),
+    },
+    # El bot QR es todo app/ menos panel y propietarios (que leen por la vista).
+    "qr": {
+        "tablas": (
+            "webhook_queue", "petra_llm_logs",
+            "petra_mensajes_vistos", "petra_textos",
+            "petra_paso_eventos", "petra_auditoria_eventos",
+            "petra_interesados_qr", "petra_tool_calls",
+            "petra_outbound_queue", "petra_oportunidades",
+            "petra_edificios", "visitante_contactos",
+            "petra_botones_estacion",
+            "petra_integracion_errores",
+            "petra_autorizaciones_admin",
+            "petra_mensajes_pendientes_llm",
+            "petra_conjunto_media", "petra_agente_link_hits",
+            "petra_comisiones", "petra_contratos",
+            "petra_agente_conjuntos",
+            "petra_conversacion_estado", "petra_mandatos",
+            "petra_consentimientos", "petra_pagos_arriendo",
+            "petra_remarketing_eventos", "petra_busquedas",
+            "petra_mensajes_extra",
+            "petra_postulaciones_arriendo", "petra_ofertas",
+            "petra_slots_visita",
+            "petra_administraciones_arriendo",
+            "petra_dashboard_tokens"
+        ),
+        "fuera_de": ("app/petra_panel.py", "app/panel/", "app/propietarios/"),
     },
 }
 
@@ -47,7 +74,9 @@ def test_sql_usa_nombres_calificados():
             rel = os.path.relpath(ruta, RAIZ)
             texto = open(ruta, encoding="utf-8").read()
             for esquema, cfg in TABLAS_MOVIDAS.items():
-                if cfg["solo_en"] and not rel.startswith(cfg["solo_en"]):
+                if cfg.get("solo_en") and not rel.startswith(cfg["solo_en"]):
+                    continue
+                if cfg.get("fuera_de") and rel.startswith(cfg["fuera_de"]):
                     continue
                 for t in cfg["tablas"]:
                     patron = rf"\b(FROM|INTO|UPDATE|JOIN)\s+(?!{esquema}\.){t}\b"

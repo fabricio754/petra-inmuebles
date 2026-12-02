@@ -360,7 +360,7 @@ def reset(preset_key):
         # conversaciones previas y aluciona datos viejos)
         try:
             conn.execute(
-                "DELETE FROM petra_llm_logs WHERE telefono=%s",
+                "DELETE FROM qr.petra_llm_logs WHERE telefono=%s",
                 (SIM_TELEFONO,),
             )
         except Exception:

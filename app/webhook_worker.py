@@ -100,7 +100,7 @@ def encolar(payload):
     try:
         with db._pool_conexion(timeout=_ENCOLAR_TIMEOUT_SEG) as conn:
             row = conn.execute(
-                "INSERT INTO webhook_queue (payload) VALUES (%s) RETURNING id",
+                "INSERT INTO qr.webhook_queue (payload) VALUES (%s) RETURNING id",
                 (Jsonb(payload),),
             ).fetchone()
         _despertar.set()
@@ -134,7 +134,7 @@ def iniciar():
     try:
         with db._conexion() as conn:
             n = conn.execute(
-                "UPDATE webhook_queue SET estado='pending' "
+                "UPDATE qr.webhook_queue SET estado='pending' "
                 "WHERE estado='procesando'"
             ).rowcount
         if n:
@@ -369,7 +369,7 @@ def _drenar_spool():
         try:
             with db._pool_conexion(timeout=_ENCOLAR_TIMEOUT_SEG) as conn:
                 conn.execute(
-                    "INSERT INTO webhook_queue (payload) VALUES (%s)",
+                    "INSERT INTO qr.webhook_queue (payload) VALUES (%s)",
                     (Jsonb(payload),),
                 )
             os.remove(ruta)
@@ -428,7 +428,7 @@ def _reclamar_batch():
     with db._conexion() as conn:
         with conn.transaction():
             filas = conn.execute(
-                "SELECT id, payload FROM webhook_queue "
+                "SELECT id, payload FROM qr.webhook_queue "
                 "WHERE estado = 'pending' "
                 "ORDER BY id "
                 "LIMIT %s "
@@ -439,7 +439,7 @@ def _reclamar_batch():
                 return []
             ids = [f[0] for f in filas]
             conn.execute(
-                "UPDATE webhook_queue SET estado='procesando' "
+                "UPDATE qr.webhook_queue SET estado='procesando' "
                 "WHERE id = ANY(%s)",
                 (ids,),
             )
@@ -460,7 +460,7 @@ def _marcar_ok(fila_id):
     try:
         with db._conexion() as conn:
             conn.execute(
-                "UPDATE webhook_queue SET estado='ok', procesado_at=NOW() "
+                "UPDATE qr.webhook_queue SET estado='ok', procesado_at=NOW() "
                 "WHERE id = %s",
                 (fila_id,),
             )
@@ -473,7 +473,7 @@ def _marcar_fallo(fila_id, exc):
         err = str(exc)[:4000]
         with db._conexion() as conn:
             conn.execute(
-                "UPDATE webhook_queue "
+                "UPDATE qr.webhook_queue "
                 "SET intentos = intentos + 1, "
                 "    ultimo_error = %s, "
                 "    estado = CASE WHEN intentos + 1 >= %s "

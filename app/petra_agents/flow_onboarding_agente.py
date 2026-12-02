@@ -551,7 +551,7 @@ def _log(telefono, texto_usuario, texto_asistente, nota=""):
     try:
         with _db._conexion_directa(timeout=3) as conn:
             conn.execute(
-                "INSERT INTO petra_llm_logs "
+                "INSERT INTO qr.petra_llm_logs "
                 "(telefono, texto_usuario, texto_asistente, error, rama) "
                 "VALUES (%s, %s, %s, %s, 'flow:onboarding_agente')",
                 (telefono, texto_usuario, texto_asistente, nota[:300] if nota else None),
@@ -1576,14 +1576,14 @@ def _finalizar_inventario(conn, telefono, cid, meta, datos):
         ciudad = (meta.get("ciudad") or "").strip()
         # Resolver edificio
         row = conn.execute(
-            "SELECT id FROM petra_edificios WHERE nombre=%s AND ciudad=%s",
+            "SELECT id FROM qr.petra_edificios WHERE nombre=%s AND ciudad=%s",
             (conjunto, ciudad),
         ).fetchone()
         if row:
             edificio_id = row[0]
         else:
             edificio_id = conn.execute(
-                "INSERT INTO petra_edificios (nombre, ciudad, activo) "
+                "INSERT INTO qr.petra_edificios (nombre, ciudad, activo) "
                 "VALUES (%s, %s, TRUE) RETURNING id",
                 (conjunto, ciudad),
             ).fetchone()[0]

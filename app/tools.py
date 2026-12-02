@@ -52,7 +52,7 @@ def _bridge_credito_asegurar_oportunidad(conn, telefono, nombre=None,
 
         # Oportunidad crédito abierta
         row = conn.execute(
-            """SELECT id FROM petra_oportunidades
+            """SELECT id FROM qr.petra_oportunidades
                WHERE contacto_id=%s AND tipo='credito'
                  AND estado NOT IN ('cerrado_ganado','cerrado_perdido')
                ORDER BY created_at DESC LIMIT 1""",
@@ -62,7 +62,7 @@ def _bridge_credito_asegurar_oportunidad(conn, telefono, nombre=None,
             oportunidad_id = row[0]
             if valor_cop is not None:
                 conn.execute(
-                    "UPDATE petra_oportunidades SET valor_cop=COALESCE(valor_cop,%s), updated_at=NOW() WHERE id=%s",
+                    "UPDATE qr.petra_oportunidades SET valor_cop=COALESCE(valor_cop,%s), updated_at=NOW() WHERE id=%s",
                     (valor_cop, oportunidad_id),
                 )
         else:
@@ -664,7 +664,7 @@ def tool_consultar_oportunidad():
             cid, nombre = row
             ops = conn.execute(
                 """SELECT id, tipo, estado, inmueble_id, valor_cop, updated_at
-                   FROM petra_oportunidades
+                   FROM qr.petra_oportunidades
                    WHERE contacto_id=%s
                      AND estado NOT IN ('cerrado_ganado','cerrado_perdido')
                    ORDER BY updated_at DESC LIMIT 5""",
@@ -707,7 +707,7 @@ def tool_abrir_caso():
                 return jsonify({"error": "contacto no encontrado"}), 404
             cid = row[0]
             contrato_row = conn.execute(
-                """SELECT id FROM petra_contratos
+                """SELECT id FROM qr.petra_contratos
                    WHERE contacto_id=%s AND estado IN ('activo','firmado')
                    ORDER BY updated_at DESC LIMIT 1""",
                 (cid,),
@@ -791,7 +791,7 @@ def tool_publicar_inmueble():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             edif = conn.execute(
-                "SELECT id, nombre FROM petra_edificios WHERE qr_slug=%s AND activo=TRUE",
+                "SELECT id, nombre FROM qr.petra_edificios WHERE qr_slug=%s AND activo=TRUE",
                 (edif_slug,),
             ).fetchone()
             if not edif:
@@ -1093,7 +1093,7 @@ def tool_reportar_autorizacion():
         if not c:
             return jsonify({"error": "contacto no encontrado"}), 404
         row = conn.execute(
-            """SELECT id FROM petra_autorizaciones_admin
+            """SELECT id FROM qr.petra_autorizaciones_admin
                WHERE agente_id=%s AND estado IN ('pendiente','kit_enviado','en_gestion')
                ORDER BY created_at DESC LIMIT 1""",
             (c[0],),

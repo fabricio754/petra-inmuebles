@@ -33,7 +33,7 @@ def _leer_db(clave):
         from app import db as _db
         with _db._conexion_directa(timeout=5) as conn:
             row = conn.execute(
-                "SELECT contenido, activo FROM petra_textos WHERE clave=%s",
+                "SELECT contenido, activo FROM qr.petra_textos WHERE clave=%s",
                 (clave,),
             ).fetchone()
         if not row:
@@ -110,7 +110,7 @@ def listar_textos():
             rows = conn.execute(
                 "SELECT clave, contenido, descripcion, variables, categoria, "
                 "updated_at, updated_by, activo "
-                "FROM petra_textos ORDER BY categoria, clave"
+                "FROM qr.petra_textos ORDER BY categoria, clave"
             ).fetchall()
         return [
             {
@@ -133,7 +133,7 @@ def upsert_texto(clave, contenido, descripcion=None, variables=None,
         from app import db as _db
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "INSERT INTO petra_textos "
+                "INSERT INTO qr.petra_textos "
                 "(clave, contenido, descripcion, variables, categoria, "
                 " updated_at, updated_by) "
                 "VALUES (%s, %s, %s, %s, %s, NOW(), %s) "
@@ -162,7 +162,7 @@ def set_activo(clave, activo):
         from app import db as _db
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "UPDATE petra_textos SET activo=%s, updated_at=NOW() WHERE clave=%s",
+                "UPDATE qr.petra_textos SET activo=%s, updated_at=NOW() WHERE clave=%s",
                 (bool(activo), clave),
             )
         invalidar_cache(clave)
@@ -177,7 +177,7 @@ def eliminar_texto(clave):
     try:
         from app import db as _db
         with _db._conexion_directa(timeout=10) as conn:
-            conn.execute("DELETE FROM petra_textos WHERE clave=%s", (clave,))
+            conn.execute("DELETE FROM qr.petra_textos WHERE clave=%s", (clave,))
         invalidar_cache(clave)
         return True
     except Exception:
@@ -627,14 +627,14 @@ def seed_textos(forzar_sobrescribir=False):
         with _db._conexion_directa(timeout=30) as conn:
             for clave, contenido, descripcion, variables, categoria in SEED_TEXTOS:
                 existente = conn.execute(
-                    "SELECT 1 FROM petra_textos WHERE clave=%s", (clave,),
+                    "SELECT 1 FROM qr.petra_textos WHERE clave=%s", (clave,),
                 ).fetchone()
                 if existente and not forzar_sobrescribir:
                     omitidos += 1
                     continue
                 if existente:
                     conn.execute(
-                        "UPDATE petra_textos SET contenido=%s, descripcion=%s, "
+                        "UPDATE qr.petra_textos SET contenido=%s, descripcion=%s, "
                         "variables=%s, categoria=%s, updated_at=NOW(), "
                         "updated_by='seed' WHERE clave=%s",
                         (contenido, descripcion, variables, categoria, clave),
@@ -642,7 +642,7 @@ def seed_textos(forzar_sobrescribir=False):
                     actualizados += 1
                 else:
                     conn.execute(
-                        "INSERT INTO petra_textos "
+                        "INSERT INTO qr.petra_textos "
                         "(clave, contenido, descripcion, variables, categoria, "
                         " updated_by) VALUES (%s, %s, %s, %s, %s, 'seed')",
                         (clave, contenido, descripcion, variables, categoria),

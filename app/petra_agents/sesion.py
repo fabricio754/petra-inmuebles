@@ -103,7 +103,7 @@ def cargar_mensajes_sesion(telefono, sesion_id, limite=50):
             if not abierta:
                 return []
             rows = conn.execute(
-                "SELECT texto_usuario, texto_asistente FROM petra_llm_logs "
+                "SELECT texto_usuario, texto_asistente FROM qr.petra_llm_logs "
                 "WHERE telefono=%s AND created_at >= %s "
                 "AND (rama LIKE 'agent:%%' OR rama IN ('claude', 'orchestrator')) "
                 "ORDER BY created_at ASC LIMIT %s",

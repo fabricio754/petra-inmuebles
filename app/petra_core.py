@@ -94,7 +94,7 @@ def audit(conn, actor_tipo, actor_id, actor_label, accion,
     """Escribe un evento en petra_auditoria_eventos. Nunca lanza."""
     try:
         conn.execute(
-            """INSERT INTO petra_auditoria_eventos
+            """INSERT INTO qr.petra_auditoria_eventos
                (actor_tipo, actor_id, actor_label, accion, entidad_tipo,
                 entidad_id, antes, despues, metadata)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
@@ -150,7 +150,7 @@ def crear_oportunidad(conn, contacto_id, tipo, origen=None, inmueble_id=None,
                      valor_cop=None, origen_metadata=None,
                      responsable_contacto_id=None):
     row = conn.execute(
-        """INSERT INTO petra_oportunidades
+        """INSERT INTO qr.petra_oportunidades
            (contacto_id, inmueble_id, tipo, origen, origen_metadata,
             valor_cop, responsable_contacto_id)
            VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
@@ -168,7 +168,7 @@ def crear_oportunidad(conn, contacto_id, tipo, origen=None, inmueble_id=None,
 def cambiar_estado_oportunidad(conn, oportunidad_id, nuevo_estado,
                               motivo=None, actor=None):
     row = conn.execute(
-        "SELECT estado FROM petra_oportunidades WHERE id=%s",
+        "SELECT estado FROM qr.petra_oportunidades WHERE id=%s",
         (oportunidad_id,),
     ).fetchone()
     if not row:
@@ -181,14 +181,14 @@ def cambiar_estado_oportunidad(conn, oportunidad_id, nuevo_estado,
     cerrado_at = "NOW()" if nuevo_estado.startswith("cerrado_") else None
     if cerrado_at:
         conn.execute(
-            """UPDATE petra_oportunidades
+            """UPDATE qr.petra_oportunidades
                SET estado=%s, cerrado_motivo=%s, cerrado_at=NOW(), updated_at=NOW()
                WHERE id=%s""",
             (nuevo_estado, motivo, oportunidad_id),
         )
     else:
         conn.execute(
-            "UPDATE petra_oportunidades SET estado=%s, updated_at=NOW() WHERE id=%s",
+            "UPDATE qr.petra_oportunidades SET estado=%s, updated_at=NOW() WHERE id=%s",
             (nuevo_estado, oportunidad_id),
         )
     audit(conn, "sistema", None, actor or "petra_core", "cambiar_estado",
@@ -205,7 +205,7 @@ def cambiar_estado_oportunidad(conn, oportunidad_id, nuevo_estado,
 def crear_contrato(conn, contacto_id, tipo, oportunidad_id=None,
                   condiciones=None, inicio=None, fin=None):
     row = conn.execute(
-        """INSERT INTO petra_contratos
+        """INSERT INTO qr.petra_contratos
            (contacto_id, tipo, oportunidad_id, condiciones, inicio, fin)
            VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
         (contacto_id, tipo, oportunidad_id,
@@ -222,14 +222,14 @@ def crear_contrato(conn, contacto_id, tipo, oportunidad_id=None,
 def marcar_contrato_firmado(conn, contrato_id, firma_proveedor, firma_tx_id,
                             firma_tipo="electronica_simple"):
     row = conn.execute(
-        "SELECT estado FROM petra_contratos WHERE id=%s", (contrato_id,),
+        "SELECT estado FROM qr.petra_contratos WHERE id=%s", (contrato_id,),
     ).fetchone()
     if not row:
         return False
     if not transicion_permitida(CONTRATO_TRANSICIONES, row[0], "firmado"):
         return False
     conn.execute(
-        """UPDATE petra_contratos
+        """UPDATE qr.petra_contratos
            SET estado='firmado', firma_proveedor=%s, firma_proveedor_tx_id=%s,
                firma_tipo=%s, firmado_at=NOW(), updated_at=NOW()
            WHERE id=%s""",
@@ -323,7 +323,7 @@ def causar_comision(conn, agente_id, evento_tipo, evento_entidad,
     """Idempotente: si ya existe la combinación, no hace nada."""
     try:
         row = conn.execute(
-            """INSERT INTO petra_comisiones
+            """INSERT INTO qr.petra_comisiones
                (agente_id, evento_tipo, evento_entidad, evento_entidad_id,
                 monto_cop, base_calculo, nota)
                VALUES (%s,%s,%s,%s,%s,%s,%s)
@@ -348,7 +348,7 @@ def causar_comision(conn, agente_id, evento_tipo, evento_entidad,
 
 def aprobar_comision(conn, comision_id, aprobada_por):
     conn.execute(
-        """UPDATE petra_comisiones
+        """UPDATE qr.petra_comisiones
            SET estado='aprobada', aprobada_at=NOW(), aprobada_por=%s
            WHERE id=%s AND estado='causada'""",
         (aprobada_por, comision_id),
@@ -366,14 +366,14 @@ def otorgar_consentimiento(conn, contacto_id, finalidad, canal="whatsapp",
                            evidencia=None, version_politica=None):
     """Si ya existía uno activo para esta finalidad, lo deja; si no, crea."""
     row = conn.execute(
-        """SELECT id FROM petra_consentimientos
+        """SELECT id FROM qr.petra_consentimientos
            WHERE contacto_id=%s AND finalidad=%s AND estado='otorgado'""",
         (contacto_id, finalidad),
     ).fetchone()
     if row:
         return row[0]
     row = conn.execute(
-        """INSERT INTO petra_consentimientos
+        """INSERT INTO qr.petra_consentimientos
            (contacto_id, finalidad, canal, evidencia, version_politica)
            VALUES (%s,%s,%s,%s,%s) RETURNING id""",
         (contacto_id, finalidad, canal,
@@ -389,7 +389,7 @@ def otorgar_consentimiento(conn, contacto_id, finalidad, canal="whatsapp",
 
 def revocar_consentimiento(conn, contacto_id, finalidad, motivo=None):
     conn.execute(
-        """UPDATE petra_consentimientos
+        """UPDATE qr.petra_consentimientos
            SET estado='revocado', revocado_at=NOW(), revocado_motivo=%s
            WHERE contacto_id=%s AND finalidad=%s AND estado='otorgado'""",
         (motivo, contacto_id, finalidad),
@@ -439,7 +439,7 @@ def control_calidad_inventario(conn, dias_vencimiento=60):
 
 def tiene_consentimiento(conn, contacto_id, finalidad):
     row = conn.execute(
-        """SELECT 1 FROM petra_consentimientos
+        """SELECT 1 FROM qr.petra_consentimientos
            WHERE contacto_id=%s AND finalidad=%s AND estado='otorgado'
            LIMIT 1""",
         (contacto_id, finalidad),
@@ -470,7 +470,7 @@ def listar_oportunidades():
     estado = request.args.get("estado")
     contacto_id = request.args.get("contacto_id", type=int)
     limit = min(request.args.get("limit", 50, type=int), 500)
-    sql = ["SELECT * FROM petra_oportunidades WHERE 1=1"]
+    sql = ["SELECT * FROM qr.petra_oportunidades WHERE 1=1"]
     params = []
     if estado:
         sql.append("AND estado=%s"); params.append(estado)
@@ -540,7 +540,7 @@ def listar_comisiones():
     agente_id = request.args.get("agente_id", type=int)
     estado = request.args.get("estado")
     limit = min(request.args.get("limit", 100, type=int), 500)
-    sql = ["SELECT * FROM petra_comisiones WHERE 1=1"]
+    sql = ["SELECT * FROM qr.petra_comisiones WHERE 1=1"]
     params = []
     if agente_id:
         sql.append("AND agente_id=%s"); params.append(agente_id)
@@ -558,7 +558,7 @@ def listar_auditoria():
     entidad_tipo = request.args.get("entidad_tipo")
     entidad_id = request.args.get("entidad_id", type=int)
     limit = min(request.args.get("limit", 100, type=int), 500)
-    sql = ["SELECT * FROM petra_auditoria_eventos WHERE 1=1"]
+    sql = ["SELECT * FROM qr.petra_auditoria_eventos WHERE 1=1"]
     params = []
     if entidad_tipo:
         sql.append("AND entidad_tipo=%s"); params.append(entidad_tipo)
@@ -576,7 +576,7 @@ def listar_errores_integracion():
     estado = request.args.get("estado")
     proveedor = request.args.get("proveedor")
     limit = min(request.args.get("limit", 50, type=int), 500)
-    sql = ["SELECT * FROM petra_integracion_errores WHERE 1=1"]
+    sql = ["SELECT * FROM qr.petra_integracion_errores WHERE 1=1"]
     params = []
     if estado:
         sql.append("AND estado=%s"); params.append(estado)
@@ -620,7 +620,7 @@ def agente_link_publico():
         from app import db as _db
         with _db._conexion_directa(timeout=5) as conn:
             conn.execute(
-                """INSERT INTO petra_agente_link_hits
+                """INSERT INTO qr.petra_agente_link_hits
                    (utm_source, utm_campaign, utm_medium, user_agent, ip)
                    VALUES (%s, %s, %s, %s, %s)""",
                 (utm_source, utm_campaign, utm_medium,
@@ -893,7 +893,7 @@ def registrar_error_integracion(conn, proveedor, operacion, error_mensaje,
     por (proveedor, operacion, entidad_tipo, entidad_id) activo."""
     try:
         row = conn.execute(
-            """SELECT id, intentos FROM petra_integracion_errores
+            """SELECT id, intentos FROM qr.petra_integracion_errores
                WHERE proveedor=%s AND operacion=%s
                  AND COALESCE(entidad_tipo,'')=COALESCE(%s,'')
                  AND COALESCE(entidad_id,0)=COALESCE(%s,0)
@@ -907,7 +907,7 @@ def registrar_error_integracion(conn, proveedor, operacion, error_mensaje,
             delay_min = min(2 ** new_intentos, 240)  # tope 4h
             if new_intentos >= max_intentos:
                 conn.execute(
-                    """UPDATE petra_integracion_errores
+                    """UPDATE qr.petra_integracion_errores
                        SET estado='dead_letter', intentos=%s,
                            error_mensaje=%s, updated_at=NOW()
                        WHERE id=%s""",
@@ -915,7 +915,7 @@ def registrar_error_integracion(conn, proveedor, operacion, error_mensaje,
                 )
             else:
                 conn.execute(
-                    """UPDATE petra_integracion_errores
+                    """UPDATE qr.petra_integracion_errores
                        SET intentos=%s, error_mensaje=%s,
                            proximo_intento_at=NOW() + make_interval(mins=>%s),
                            estado='pendiente_retry', updated_at=NOW()
@@ -924,7 +924,7 @@ def registrar_error_integracion(conn, proveedor, operacion, error_mensaje,
                 )
             return row[0]
         row = conn.execute(
-            """INSERT INTO petra_integracion_errores
+            """INSERT INTO qr.petra_integracion_errores
                (proveedor, operacion, entidad_tipo, entidad_id, payload,
                 error_mensaje, error_codigo, max_intentos,
                 proximo_intento_at)
@@ -945,7 +945,7 @@ def registrar_error_integracion(conn, proveedor, operacion, error_mensaje,
 
 def resolver_error_integracion(conn, err_id, nota=None):
     conn.execute(
-        """UPDATE petra_integracion_errores
+        """UPDATE qr.petra_integracion_errores
            SET estado='resuelto', resuelto_at=NOW(), nota_humano=%s,
                updated_at=NOW()
            WHERE id=%s""",
@@ -986,7 +986,7 @@ def errores_pendientes_de_retry(conn, limit=50):
     rows = conn.execute(
         """SELECT id, proveedor, operacion, entidad_tipo, entidad_id,
                   payload, intentos
-           FROM petra_integracion_errores
+           FROM qr.petra_integracion_errores
            WHERE estado='pendiente_retry' AND proximo_intento_at <= NOW()
            ORDER BY proximo_intento_at ASC LIMIT %s""",
         (limit,),
@@ -1016,7 +1016,7 @@ def puede_enviar_remarketing(conn, contacto_id, regla, dentro_dias=7,
     if row:
         return False, "cliente_activo"
     row = conn.execute(
-        """SELECT 1 FROM petra_remarketing_eventos
+        """SELECT 1 FROM qr.petra_remarketing_eventos
            WHERE contacto_id=%s AND regla=%s
              AND disparado_at > NOW() - make_interval(days => %s)
            LIMIT 1""",
@@ -1044,7 +1044,7 @@ def visitas_proximas_a_recordar(conn, horas_antes=24):
                   v.inmueble_id, i.torre, i.piso, e.nombre
              FROM petra_visitas v
         LEFT JOIN petra_inmuebles i ON i.id = v.inmueble_id
-        LEFT JOIN petra_edificios  e ON e.id = i.edificio_id
+        LEFT JOIN qr.petra_edificios  e ON e.id = i.edificio_id
             WHERE v.estado IN ('programada','confirmada')
               AND v.programada_at IS NOT NULL
               AND v.programada_at BETWEEN NOW() AND NOW() + (%s || ' hours')::interval
@@ -1072,7 +1072,7 @@ def visitas_proximas_a_recordar(conn, horas_antes=24):
             ).fetchone()
             if tel and tel[0]:
                 conn.execute(
-                    """INSERT INTO petra_outbound_queue
+                    """INSERT INTO qr.petra_outbound_queue
                        (contacto_id, telefono, tipo, payload, origen, estado)
                        VALUES (%s, %s, 'buttons', %s::jsonb,
                                'recordatorio_visita', 'pendiente')""",
@@ -1227,7 +1227,7 @@ def marcar_video_visto(conn, contacto_id, contenido_id, comentario=None):
 
 def crear_autorizacion_admin(conn, agente_id, conjunto_nombre, edificio_id=None, nota=None):
     row = conn.execute(
-        """INSERT INTO petra_autorizaciones_admin
+        """INSERT INTO qr.petra_autorizaciones_admin
            (agente_id, conjunto_nombre, edificio_id, nota, estado)
            VALUES (%s,%s,%s,%s,'pendiente')
            RETURNING id""",
@@ -1241,7 +1241,7 @@ def crear_autorizacion_admin(conn, agente_id, conjunto_nombre, edificio_id=None,
 
 def marcar_kit_autorizacion_enviado(conn, autorizacion_id):
     conn.execute(
-        """UPDATE petra_autorizaciones_admin
+        """UPDATE qr.petra_autorizaciones_admin
            SET estado='kit_enviado', kit_enviado_at=NOW(), updated_at=NOW()
            WHERE id=%s AND estado='pendiente'""",
         (autorizacion_id,),
@@ -1255,7 +1255,7 @@ def actualizar_estado_autorizacion(conn, autorizacion_id, estado, nota=None):
         return False, "estado invalido"
     extra = ", aprobada_at=NOW()" if estado == "aprobada" else ""
     conn.execute(
-        f"""UPDATE petra_autorizaciones_admin
+        f"""UPDATE qr.petra_autorizaciones_admin
            SET estado=%s, nota=COALESCE(%s, nota), updated_at=NOW(){extra}
            WHERE id=%s""",
         (estado, nota, autorizacion_id),
@@ -1282,12 +1282,12 @@ def asegurar_edificio_para_agente(conn, agente_id, conjunto_nombre, ciudad=None)
                        (conjunto_nombre or "edificio").lower()).strip("-")[:40]
     slug = f"{slug_base}-{agente_id}"
     row = conn.execute(
-        "SELECT id FROM petra_edificios WHERE qr_slug=%s", (slug,),
+        "SELECT id FROM qr.petra_edificios WHERE qr_slug=%s", (slug,),
     ).fetchone()
     if row:
         return row[0], slug
     row = conn.execute(
-        """INSERT INTO petra_edificios (nombre, ciudad, qr_slug, activo)
+        """INSERT INTO qr.petra_edificios (nombre, ciudad, qr_slug, activo)
            VALUES (%s,%s,%s,TRUE) RETURNING id""",
         (conjunto_nombre, ciudad, slug),
     ).fetchone()
@@ -1303,7 +1303,7 @@ def encolar_notificacion_visita_agente(conn, visita_id):
                   i.torre, i.piso, e.nombre, c.telefono
              FROM petra_visitas v
         LEFT JOIN petra_inmuebles i ON i.id = v.inmueble_id
-        LEFT JOIN petra_edificios  e ON e.id = i.edificio_id
+        LEFT JOIN qr.petra_edificios  e ON e.id = i.edificio_id
              JOIN petra_contactos  c ON c.id = v.agente_id
             WHERE v.id = %s""",
         (visita_id,),
@@ -1325,7 +1325,7 @@ def encolar_notificacion_visita_agente(conn, visita_id):
         ],
     }
     conn.execute(
-        """INSERT INTO petra_outbound_queue
+        """INSERT INTO qr.petra_outbound_queue
            (contacto_id, telefono, tipo, payload, origen, estado)
            VALUES (%s,%s,'buttons',%s::jsonb,'notificacion_visita_agente','pendiente')""",
         (agente_id, tel, json.dumps(payload, ensure_ascii=False)),
@@ -1344,7 +1344,7 @@ def registrar_mandato(conn, contacto_id, tipo, inmueble_id=None,
     if tipo not in ("venta", "arriendo", "administracion"):
         return None, "tipo invalido"
     row = conn.execute(
-        """INSERT INTO petra_mandatos
+        """INSERT INTO qr.petra_mandatos
            (contacto_id, inmueble_id, tipo, comision_pct, canon_acordado,
             exclusivo, plazo_meses, nota, estado)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'propuesto')
@@ -1372,7 +1372,7 @@ def registrar_mandato(conn, contacto_id, tipo, inmueble_id=None,
 
 def firmar_mandato(conn, mandato_id, auco_doc_id=None):
     conn.execute(
-        """UPDATE petra_mandatos
+        """UPDATE qr.petra_mandatos
            SET estado='firmado', firmado_at=NOW(),
                auco_doc_id=COALESCE(%s, auco_doc_id),
                updated_at=NOW()
@@ -1386,7 +1386,7 @@ def crear_administracion_arriendo(conn, mandato_id, propietario_id,
                                    inquilino_tel=None, inquilino_nombre=None,
                                    cuenta_bancaria=None):
     row = conn.execute(
-        """INSERT INTO petra_administraciones_arriendo
+        """INSERT INTO qr.petra_administraciones_arriendo
            (mandato_id, propietario_id, inmueble_id, inquilino_tel,
             inquilino_nombre, canon, dia_corte, cuenta_bancaria, estado)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'activa') RETURNING id""",
@@ -1405,7 +1405,7 @@ def crear_administracion_arriendo(conn, mandato_id, propietario_id,
 def proponer_slots_visita(conn, oportunidad_id, slots_iso, propuesto_por="panel"):
     """slots_iso: lista de strings ISO8601. Crea una fila en petra_slots_visita."""
     row = conn.execute(
-        """INSERT INTO petra_slots_visita (oportunidad_id, slots, propuesto_por, estado)
+        """INSERT INTO qr.petra_slots_visita (oportunidad_id, slots, propuesto_por, estado)
            VALUES (%s, %s::jsonb, %s, 'propuesto') RETURNING id""",
         (oportunidad_id, json.dumps(slots_iso), propuesto_por),
     ).fetchone()
@@ -1414,7 +1414,7 @@ def proponer_slots_visita(conn, oportunidad_id, slots_iso, propuesto_por="panel"
 
 def confirmar_slot_visita(conn, slot_row_id, elegido_idx):
     row = conn.execute(
-        """UPDATE petra_slots_visita
+        """UPDATE qr.petra_slots_visita
            SET elegido_idx=%s, elegido_at=NOW(), estado='confirmado', updated_at=NOW()
            WHERE id=%s RETURNING oportunidad_id, slots""",
         (elegido_idx, slot_row_id),
@@ -1424,7 +1424,7 @@ def confirmar_slot_visita(conn, slot_row_id, elegido_idx):
 
 def registrar_oferta(conn, oportunidad_id, interesado_id, monto, condiciones=None):
     row = conn.execute(
-        """INSERT INTO petra_ofertas (oportunidad_id, interesado_id, monto, condiciones, estado)
+        """INSERT INTO qr.petra_ofertas (oportunidad_id, interesado_id, monto, condiciones, estado)
            VALUES (%s,%s,%s,%s,'presentada') RETURNING id""",
         (oportunidad_id, interesado_id, monto, condiciones),
     ).fetchone()
@@ -1438,7 +1438,7 @@ def responder_oferta(conn, oferta_id, estado, respuesta=None):
     if estado not in ("aceptada", "rechazada", "contraofertada", "retirada"):
         return False, "estado invalido"
     conn.execute(
-        """UPDATE petra_ofertas
+        """UPDATE qr.petra_ofertas
            SET estado=%s, respuesta_propietario=COALESCE(%s, respuesta_propietario),
                respondida_at=NOW(), updated_at=NOW()
            WHERE id=%s""",
@@ -1452,7 +1452,7 @@ def registrar_postulacion_arriendo(conn, interesado_id, inmueble_id=None,
                                     codeudor_tel=None, ingresos_decl=None,
                                     docs=None):
     row = conn.execute(
-        """INSERT INTO petra_postulaciones_arriendo
+        """INSERT INTO qr.petra_postulaciones_arriendo
            (interesado_id, inmueble_id, oportunidad_id, codeudor_nombre,
             codeudor_tel, ingresos_decl, docs_entregados, estado)
            VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,'recibida') RETURNING id""",
@@ -1473,13 +1473,13 @@ def generar_pagos_mes(conn, mes_anio=None):
     if not mes_anio:
         mes_anio = _dt.datetime.utcnow().strftime("%Y-%m")
     rows = conn.execute(
-        "SELECT id, canon FROM petra_administraciones_arriendo WHERE estado='activa'"
+        "SELECT id, canon FROM qr.petra_administraciones_arriendo WHERE estado='activa'"
     ).fetchall()
     creados = 0
     for (aid, canon) in rows:
         try:
             conn.execute(
-                """INSERT INTO petra_pagos_arriendo
+                """INSERT INTO qr.petra_pagos_arriendo
                    (administracion_id, mes_anio, monto_esperado, estado)
                    VALUES (%s,%s,%s,'pendiente')
                    ON CONFLICT (administracion_id, mes_anio) DO NOTHING""",
@@ -1494,7 +1494,7 @@ def generar_pagos_mes(conn, mes_anio=None):
 def reportar_pago(conn, pago_id, monto_pagado, comprobante_url=None, nota=None):
     estado = "pagado" if monto_pagado else "pendiente"
     conn.execute(
-        """UPDATE petra_pagos_arriendo
+        """UPDATE qr.petra_pagos_arriendo
            SET monto_pagado=%s, estado=%s, pagado_at=NOW(),
                comprobante_url=COALESCE(%s, comprobante_url),
                nota=COALESCE(%s, nota), updated_at=NOW()
@@ -1514,7 +1514,7 @@ def crear_dashboard_token(conn, contacto_id, rol_vista):
     if rol_vista not in ("agente", "propietario"):
         return None
     existing = conn.execute(
-        """SELECT token FROM petra_dashboard_tokens
+        """SELECT token FROM qr.petra_dashboard_tokens
            WHERE contacto_id=%s AND rol_vista=%s AND activo=TRUE LIMIT 1""",
         (contacto_id, rol_vista),
     ).fetchone()
@@ -1522,7 +1522,7 @@ def crear_dashboard_token(conn, contacto_id, rol_vista):
         return existing[0]
     tok = _secrets.token_urlsafe(24)
     conn.execute(
-        """INSERT INTO petra_dashboard_tokens (token, contacto_id, rol_vista)
+        """INSERT INTO qr.petra_dashboard_tokens (token, contacto_id, rol_vista)
            VALUES (%s,%s,%s)""",
         (tok, contacto_id, rol_vista),
     )
@@ -1536,7 +1536,7 @@ def servir_qr_edificio(edif_id):
     import io
     with _db._conexion_directa(timeout=5) as conn:
         row = conn.execute(
-            "SELECT qr_slug FROM petra_edificios WHERE id=%s", (edif_id,),
+            "SELECT qr_slug FROM qr.petra_edificios WHERE id=%s", (edif_id,),
         ).fetchone()
     if not row:
         return jsonify({"error": "edificio no encontrado"}), 404

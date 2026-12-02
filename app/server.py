@@ -181,7 +181,7 @@ def health_full():
                     counts[t] = "n/a"
             # Errores sin resolver
             err_pend = conn.execute(
-                """SELECT estado, COUNT(*) FROM petra_integracion_errores
+                """SELECT estado, COUNT(*) FROM qr.petra_integracion_errores
                    WHERE estado IN ('pendiente_retry','reintentando','dead_letter')
                    GROUP BY estado"""
             ).fetchall()
@@ -259,7 +259,7 @@ def admin_reset_contacto():
             else:
                 out["deleted"]["roles"] = 0
             r3 = conn.execute(
-                "DELETE FROM petra_llm_logs WHERE telefono=%s", (tel,)
+                "DELETE FROM qr.petra_llm_logs WHERE telefono=%s", (tel,)
             )
             out["deleted"]["llm_logs"] = r3.rowcount
         return out
