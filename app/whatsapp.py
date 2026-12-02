@@ -677,7 +677,7 @@ def _resolver_errores_integracion_meta(destino):
         from app import db as _db, petra_core
         with _db._conexion_directa(timeout=10) as conn:
             rows = conn.execute(
-                """SELECT id FROM petra_integracion_errores
+                """SELECT id FROM qr.petra_integracion_errores
                    WHERE proveedor='meta_whatsapp' AND operacion='enviar_mensaje'
                      AND estado IN ('pendiente_retry','reintentando')
                      AND payload->>'to' = %s""",

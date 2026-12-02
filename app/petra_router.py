@@ -162,7 +162,7 @@ def _get_contacto_id(conn, telefono, nombre=None):
 def _load_estado(conn, contacto_id):
     row = conn.execute(
         "SELECT id, flow_name, paso_actual, datos_parciales, contexto "
-        "FROM petra_conversacion_estado "
+        "FROM qr.petra_conversacion_estado "
         "WHERE contacto_id = %s AND activa = TRUE "
         "ORDER BY updated_at DESC LIMIT 1",
         (contacto_id,),
@@ -180,7 +180,7 @@ def _load_estado(conn, contacto_id):
 
 def _close_estado(conn, estado_id):
     conn.execute(
-        "UPDATE petra_conversacion_estado SET activa = FALSE, updated_at = NOW() "
+        "UPDATE qr.petra_conversacion_estado SET activa = FALSE, updated_at = NOW() "
         "WHERE id = %s", (estado_id,),
     )
 
@@ -189,7 +189,7 @@ def _save_estado(conn, contacto_id, flow_name, paso, datos, contexto, previo_id=
     if previo_id:
         _close_estado(conn, previo_id)
     row = conn.execute(
-        "INSERT INTO petra_conversacion_estado "
+        "INSERT INTO qr.petra_conversacion_estado "
         "(contacto_id, flow_name, paso_actual, datos_parciales, contexto, activa) "
         "VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, TRUE) "
         "RETURNING id",
@@ -200,7 +200,7 @@ def _save_estado(conn, contacto_id, flow_name, paso, datos, contexto, previo_id=
 
 def _update_estado(conn, estado_id, paso, datos, contexto):
     conn.execute(
-        "UPDATE petra_conversacion_estado "
+        "UPDATE qr.petra_conversacion_estado "
         "SET paso_actual = %s, datos_parciales = %s::jsonb, contexto = %s::jsonb, "
         "    ultimo_mensaje_at = NOW(), updated_at = NOW() "
         "WHERE id = %s",
@@ -709,7 +709,7 @@ def _resolver_edificio(conn, slug, estado):
     """Resuelve el edificio por slug nuevo, o por contexto previo si no viene slug."""
     if slug:
         row = conn.execute(
-            "SELECT id, nombre, ciudad FROM petra_edificios WHERE qr_slug = %s AND activo = TRUE",
+            "SELECT id, nombre, ciudad FROM qr.petra_edificios WHERE qr_slug = %s AND activo = TRUE",
             (slug,),
         ).fetchone()
         if row:
@@ -717,7 +717,7 @@ def _resolver_edificio(conn, slug, estado):
     if estado and estado.get("contexto", {}).get("edificio_id"):
         eid = estado["contexto"]["edificio_id"]
         row = conn.execute(
-            "SELECT id, nombre, ciudad FROM petra_edificios WHERE id = %s",
+            "SELECT id, nombre, ciudad FROM qr.petra_edificios WHERE id = %s",
             (eid,),
         ).fetchone()
         if row:
@@ -894,7 +894,7 @@ def _ver_dispatch(conn, estado, opcion):
         if not edif_id:
             return {"messages": [msg_text("Falta contexto, intenta de nuevo.")]}
         row = conn.execute(
-            "SELECT id FROM petra_busquedas "
+            "SELECT id FROM qr.petra_busquedas "
             "WHERE contacto_id = %s AND edificio_id = %s AND modalidad = %s AND activa = TRUE "
             "LIMIT 1",
             (estado.get("contacto_id") or _contacto_id_de_estado(conn, estado),
@@ -903,7 +903,7 @@ def _ver_dispatch(conn, estado, opcion):
         if not row:
             cid = _contacto_id_de_estado(conn, estado)
             conn.execute(
-                "INSERT INTO petra_busquedas "
+                "INSERT INTO qr.petra_busquedas "
                 "(contacto_id, edificio_id, modalidad) VALUES (%s, %s, %s)",
                 (cid, edif_id, modalidad),
             )
@@ -931,7 +931,7 @@ def _ver_dispatch(conn, estado, opcion):
 def _contacto_id_de_estado(conn, estado):
     """Resuelve contacto_id del estado si no viene en el dict (compat)."""
     row = conn.execute(
-        "SELECT contacto_id FROM petra_conversacion_estado WHERE id = %s",
+        "SELECT contacto_id FROM qr.petra_conversacion_estado WHERE id = %s",
         (estado["id"],),
     ).fetchone()
     return row[0] if row else None
@@ -1101,7 +1101,7 @@ def _flow_me_interesa(conn, inm_id, interesado_id):
                   i.precio_millones, i.precio_arriendo_mensual_millones,
                   e.nombre
              FROM petra_inmuebles i
-             JOIN petra_edificios e ON e.id = i.edificio_id
+             JOIN qr.petra_edificios e ON e.id = i.edificio_id
             WHERE i.id = %s AND i.estado IN ('activo','reservado')""",
         (inm_id,),
     ).fetchone()
@@ -1275,7 +1275,7 @@ def _maybe_abrir_caso_soporte(conn, contacto_id, texto):
         return None
 
     row = conn.execute(
-        """SELECT id FROM petra_contratos
+        """SELECT id FROM qr.petra_contratos
            WHERE contacto_id = %s AND estado IN ('activo','firmado')
            ORDER BY updated_at DESC LIMIT 1""",
         (contacto_id,),
@@ -1339,7 +1339,7 @@ def _encolar_aviso_propietario(conn, inm_id, mensajes):
     import json as _json
     for m in mensajes:
         conn.execute(
-            """INSERT INTO petra_outbound_queue
+            """INSERT INTO qr.petra_outbound_queue
                (contacto_id, telefono, tipo, payload, origen, estado)
                VALUES (%s, %s, 'text', %s::jsonb, 'aviso_interesado', 'pendiente')""",
             (prop_id, tel_row[0], _json.dumps(m, ensure_ascii=False)),

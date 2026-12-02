@@ -147,7 +147,7 @@ def crear_busqueda():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                f"INSERT INTO petra_busquedas "
+                f"INSERT INTO qr.petra_busquedas "
                 f"(contacto_id, edificio_id, modalidad, tipo, "
                 f" precio_min_millones, precio_max_millones, "
                 f" area_min_m2, area_max_m2, parqueadero) "
@@ -181,7 +181,7 @@ def obtener_busqueda(bid):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                f"SELECT {_BUS_SELECT} FROM petra_busquedas WHERE id = %s", (bid,)
+                f"SELECT {_BUS_SELECT} FROM qr.petra_busquedas WHERE id = %s", (bid,)
             ).fetchone()
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
@@ -201,7 +201,7 @@ def listar_busquedas_contacto(telefono):
             if not cont:
                 return jsonify({"busquedas": []}), 200
             rows = conn.execute(
-                f"SELECT {_BUS_SELECT} FROM petra_busquedas "
+                f"SELECT {_BUS_SELECT} FROM qr.petra_busquedas "
                 f"WHERE contacto_id = %s AND activa = TRUE "
                 f"ORDER BY created_at DESC", (cont[0],),
             ).fetchall()
@@ -216,7 +216,7 @@ def cerrar_busqueda(bid):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                f"UPDATE petra_busquedas SET activa = FALSE, updated_at = NOW() "
+                f"UPDATE qr.petra_busquedas SET activa = FALSE, updated_at = NOW() "
                 f"WHERE id = %s RETURNING {_BUS_SELECT}", (bid,)
             ).fetchone()
     except Exception as exc:
@@ -326,7 +326,7 @@ def encontrar_matches_para_inmueble(conn, inmueble_id):
     # Candidatas: búsquedas activas que anclan al mismo edificio, O sin edificio
     # (búsqueda global, cruzamos luego por ciudad vía edificio del inmueble).
     busqs = conn.execute(
-        f"SELECT {_BUS_SELECT} FROM petra_busquedas "
+        f"SELECT {_BUS_SELECT} FROM qr.petra_busquedas "
         f"WHERE activa = TRUE "
         f"  AND (edificio_id = %s OR edificio_id IS NULL) "
         f"  AND contacto_id != %s "
@@ -350,7 +350,7 @@ def encontrar_matches_para_inmueble(conn, inmueble_id):
 def encontrar_matches_para_busqueda(conn, busqueda_id):
     """Dada una búsqueda, encuentra inmuebles activos que la cumplen."""
     bus_row = conn.execute(
-        f"SELECT {_BUS_SELECT} FROM petra_busquedas WHERE id = %s AND activa = TRUE",
+        f"SELECT {_BUS_SELECT} FROM qr.petra_busquedas WHERE id = %s AND activa = TRUE",
         (busqueda_id,),
     ).fetchone()
     if not bus_row:
@@ -420,7 +420,7 @@ def encolar_mensaje(conn, contacto_id, tipo, payload, origen=None):
         return None
     telefono = row[0]
     out = conn.execute(
-        "INSERT INTO petra_outbound_queue "
+        "INSERT INTO qr.petra_outbound_queue "
         "(contacto_id, telefono, tipo, payload, origen, estado) "
         "VALUES (%s, %s, %s, %s::jsonb, %s, 'pendiente') RETURNING id",
         (contacto_id, telefono, tipo, json.dumps(payload), origen),
@@ -443,7 +443,7 @@ def notificar_matches_al_publicar(conn, inmueble_id):
         return 0
     tipo, modal, torre, piso, area, pv, pa, edif_id = inm
     edif = conn.execute(
-        "SELECT nombre FROM petra_edificios WHERE id = %s", (edif_id,),
+        "SELECT nombre FROM qr.petra_edificios WHERE id = %s", (edif_id,),
     ).fetchone()
     edif_nombre = edif[0] if edif else "edificio"
     precio = pv if modal in ("venta", "ambas") else pa
@@ -502,7 +502,7 @@ def _wa_send_real(telefono, payload):
 def drain_outbound(conn, limit=50):
     """Procesa items pendientes. Devuelve estadísticas."""
     pend = conn.execute(
-        "SELECT id, contacto_id, telefono, tipo, payload FROM petra_outbound_queue "
+        "SELECT id, contacto_id, telefono, tipo, payload FROM qr.petra_outbound_queue "
         "WHERE estado = 'pendiente' ORDER BY created_at ASC LIMIT %s", (limit,),
     ).fetchall()
     enviados = 0
@@ -512,7 +512,7 @@ def drain_outbound(conn, limit=50):
             res = _wa_send_real(tel, payload)
             if res.get("ok"):
                 conn.execute(
-                    "UPDATE petra_outbound_queue SET estado = 'enviado', "
+                    "UPDATE qr.petra_outbound_queue SET estado = 'enviado', "
                     "enviado_at = NOW(), intentos = intentos + 1, "
                     "error = NULL, updated_at = NOW() WHERE id = %s",
                     (item_id,),
@@ -520,7 +520,7 @@ def drain_outbound(conn, limit=50):
                 enviados += 1
             else:
                 conn.execute(
-                    "UPDATE petra_outbound_queue SET estado = 'error', "
+                    "UPDATE qr.petra_outbound_queue SET estado = 'error', "
                     "intentos = intentos + 1, error = %s, updated_at = NOW() "
                     "WHERE id = %s",
                     (str(res.get("error", "unknown")), item_id),
@@ -529,7 +529,7 @@ def drain_outbound(conn, limit=50):
         except Exception as exc:
             log.exception("[petra_match] drain item=%s fallo", item_id)
             conn.execute(
-                "UPDATE petra_outbound_queue SET estado = 'error', "
+                "UPDATE qr.petra_outbound_queue SET estado = 'error', "
                 "intentos = intentos + 1, error = %s, updated_at = NOW() "
                 "WHERE id = %s",
                 (str(exc)[:500], item_id),
@@ -557,7 +557,7 @@ def listar_pendientes():
         with _db._conexion_directa(timeout=10) as conn:
             rows = conn.execute(
                 "SELECT id, contacto_id, telefono, tipo, origen, created_at, intentos "
-                "FROM petra_outbound_queue WHERE estado = 'pendiente' "
+                "FROM qr.petra_outbound_queue WHERE estado = 'pendiente' "
                 "ORDER BY created_at ASC LIMIT 100"
             ).fetchall()
     except Exception as exc:
@@ -617,7 +617,7 @@ def _puede_enviar(conn, contacto_id, regla, dentro_dias=7):
 
 def _ya_disparado(conn, contacto_id, regla, dentro_dias):
     row = conn.execute(
-        "SELECT 1 FROM petra_remarketing_eventos "
+        "SELECT 1 FROM qr.petra_remarketing_eventos "
         "WHERE contacto_id = %s AND regla = %s "
         "  AND disparado_at > NOW() - make_interval(days => %s) LIMIT 1",
         (contacto_id, regla, dentro_dias),
@@ -628,7 +628,7 @@ def _ya_disparado(conn, contacto_id, regla, dentro_dias):
 def _log_remarketing(conn, contacto_id, regla, entidad_tipo=None, entidad_id=None,
                      resultado="enviado", skipped_motivo=None):
     conn.execute(
-        "INSERT INTO petra_remarketing_eventos "
+        "INSERT INTO qr.petra_remarketing_eventos "
         "(contacto_id, regla, entidad_tipo, entidad_id, resultado, skipped_motivo) "
         "VALUES (%s, %s, %s, %s, %s, %s)",
         (contacto_id, regla, entidad_tipo, entidad_id, resultado, skipped_motivo),
@@ -673,7 +673,7 @@ def regla_busqueda_sin_matches_14d(conn):
     nombre = "busqueda_sin_matches_14d"
     rows = conn.execute(
         "SELECT b.id, b.contacto_id, b.modalidad "
-        "FROM petra_busquedas b "
+        "FROM qr.petra_busquedas b "
         "WHERE b.activa = TRUE "
         "  AND b.updated_at < NOW() - INTERVAL '14 days'"
     ).fetchall()
@@ -766,7 +766,7 @@ def listar_eventos_remarketing():
             rows = conn.execute(
                 "SELECT id, contacto_id, regla, entidad_tipo, entidad_id, "
                 "       resultado, skipped_motivo, disparado_at "
-                "FROM petra_remarketing_eventos "
+                "FROM qr.petra_remarketing_eventos "
                 "ORDER BY disparado_at DESC LIMIT %s", (limit,),
             ).fetchall()
     except Exception as exc:

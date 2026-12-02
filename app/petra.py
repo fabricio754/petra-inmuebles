@@ -149,7 +149,7 @@ def crear_edificio():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                f"INSERT INTO petra_edificios "
+                f"INSERT INTO qr.petra_edificios "
                 f"(nombre, ciudad, direccion, barrio, estrato, qr_slug, agente_petra_contacto_id) "
                 f"VALUES (%s, %s, %s, %s, %s, %s, %s) "
                 f"RETURNING {_EDIF_SELECT}",
@@ -169,7 +169,7 @@ def obtener_edificio(edificio_id):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                f"SELECT {_EDIF_SELECT} FROM petra_edificios WHERE id = %s",
+                f"SELECT {_EDIF_SELECT} FROM qr.petra_edificios WHERE id = %s",
                 (edificio_id,),
             ).fetchone()
     except Exception as exc:
@@ -189,7 +189,7 @@ def obtener_edificio_por_slug(slug):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                f"SELECT {_EDIF_SELECT} FROM petra_edificios WHERE qr_slug = %s",
+                f"SELECT {_EDIF_SELECT} FROM qr.petra_edificios WHERE qr_slug = %s",
                 (slug_norm,),
             ).fetchone()
     except Exception as exc:
@@ -415,7 +415,7 @@ def crear_inmueble():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             edif = conn.execute(
-                "SELECT 1 FROM petra_edificios WHERE id = %s", (edif_id,)
+                "SELECT 1 FROM qr.petra_edificios WHERE id = %s", (edif_id,)
             ).fetchone()
             if not edif:
                 return jsonify({"error": "edificio no existe"}), 404

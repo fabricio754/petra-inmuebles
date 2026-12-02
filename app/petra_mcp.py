@@ -443,7 +443,7 @@ def _codigos_por_contacto(conn, contacto_ids):
         return {}
     rows = conn.execute(
         "SELECT ac.contacto_id, cv.codigo, cv.nombre, cv.ciudad "
-        "  FROM petra_agente_conjuntos ac "
+        "  FROM qr.petra_agente_conjuntos ac "
         "  JOIN conjuntos_visitante cv ON cv.id = ac.conjunto_id "
         " WHERE ac.contacto_id = ANY(%s) "
         " ORDER BY cv.codigo ASC", (contacto_ids,)
@@ -478,7 +478,7 @@ def _t_ficha_agente(args):
             "       cv.envio_inventario_inmueble, cv.notas, ac.asignado_at, "
             "       cv.envio_qr_instalado, cv.envio_zonas_comunes, "
             "       cv.envio_frente_conjunto "
-            "  FROM petra_agente_conjuntos ac "
+            "  FROM qr.petra_agente_conjuntos ac "
             "  JOIN conjuntos_visitante cv ON cv.id = ac.conjunto_id "
             " WHERE ac.contacto_id = %s ORDER BY cv.codigo", (row[0],)
         ).fetchall()
@@ -615,7 +615,7 @@ def _t_asignar_codigo(args):
             if fecha:
                 # INSERT con fecha custom; si ya existía, UPDATE la fecha.
                 conn.execute(
-                    "INSERT INTO petra_agente_conjuntos "
+                    "INSERT INTO qr.petra_agente_conjuntos "
                     "  (contacto_id, conjunto_id, asignado_at) "
                     "VALUES (%s, %s, %s::date) "
                     "ON CONFLICT (contacto_id, conjunto_id) "
@@ -624,7 +624,7 @@ def _t_asignar_codigo(args):
                 )
             else:
                 conn.execute(
-                    "INSERT INTO petra_agente_conjuntos (contacto_id, conjunto_id) "
+                    "INSERT INTO qr.petra_agente_conjuntos (contacto_id, conjunto_id) "
                     "VALUES (%s, %s) ON CONFLICT DO NOTHING",
                     (contacto_id, conjunto_id),
                 )
@@ -650,7 +650,7 @@ def _t_ajustar_fecha_envio_codigo(args):
             contacto_id, conjunto_id = _resolver_agente_y_conjunto(conn, tel, codigo)
             if fecha == "":
                 cur = conn.execute(
-                    "UPDATE petra_agente_conjuntos "
+                    "UPDATE qr.petra_agente_conjuntos "
                     "   SET asignado_at = NULL "
                     " WHERE contacto_id = %s AND conjunto_id = %s "
                     "RETURNING contacto_id",
@@ -658,7 +658,7 @@ def _t_ajustar_fecha_envio_codigo(args):
                 )
             else:
                 cur = conn.execute(
-                    "UPDATE petra_agente_conjuntos "
+                    "UPDATE qr.petra_agente_conjuntos "
                     "   SET asignado_at = %s::date "
                     " WHERE contacto_id = %s AND conjunto_id = %s "
                     "RETURNING contacto_id",
@@ -685,7 +685,7 @@ def _t_quitar_codigo(args):
         with _db._conexion_directa(timeout=10) as conn:
             contacto_id, conjunto_id = _resolver_agente_y_conjunto(conn, tel, codigo)
             cur = conn.execute(
-                "DELETE FROM petra_agente_conjuntos "
+                "DELETE FROM qr.petra_agente_conjuntos "
                 " WHERE contacto_id = %s AND conjunto_id = %s RETURNING contacto_id",
                 (contacto_id, conjunto_id),
             )
@@ -824,7 +824,7 @@ def _t_agregar_media(args):
     # 4) Guardar en DB.
     with _db._conexion_directa(timeout=10) as conn:
         cur = conn.execute(
-            "INSERT INTO petra_conjunto_media "
+            "INSERT INTO qr.petra_conjunto_media "
             "  (conjunto_id, inmueble_id, tipo, url, mime, tamano_bytes, "
             "   nota, source_url, subido_por) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
@@ -863,7 +863,7 @@ def _t_listar_media_conjunto(args):
             params.append(tipo_filter)
         rows = conn.execute(
             "SELECT id, tipo, url, mime, tamano_bytes, nota, inmueble_id, created_at "
-            "  FROM petra_conjunto_media "
+            "  FROM qr.petra_conjunto_media "
             " WHERE " + " AND ".join(where) +
             " ORDER BY created_at DESC LIMIT 500",
             tuple(params)).fetchall()
@@ -899,17 +899,17 @@ def _t_actualizar_media_tipo(args):
                 "validos": sorted(_MEDIA_TIPOS_VALIDOS)}
     with _db._conexion_directa(timeout=10) as conn:
         row = conn.execute(
-            "SELECT id FROM petra_conjunto_media WHERE id = %s", (mid,)
+            "SELECT id FROM qr.petra_conjunto_media WHERE id = %s", (mid,)
         ).fetchone()
         if not row:
             return {"error": f"media_no_encontrada:{mid}"}
         if nota is not None:
             conn.execute(
-                "UPDATE petra_conjunto_media SET tipo = %s, nota = %s WHERE id = %s",
+                "UPDATE qr.petra_conjunto_media SET tipo = %s, nota = %s WHERE id = %s",
                 (tipo, nota, mid))
         else:
             conn.execute(
-                "UPDATE petra_conjunto_media SET tipo = %s WHERE id = %s",
+                "UPDATE qr.petra_conjunto_media SET tipo = %s WHERE id = %s",
                 (tipo, mid))
         conn.commit()
     return {"ok": True, "media_id": mid, "tipo": tipo}
@@ -1029,7 +1029,7 @@ def _t_ficha_conjunto(args):
         # Agentes asignadas a este conjunto.
         agts = conn.execute(
             "SELECT c.telefono, c.nombre, ac.asignado_at "
-            "  FROM petra_agente_conjuntos ac "
+            "  FROM qr.petra_agente_conjuntos ac "
             "  JOIN petra_contactos c ON c.id = ac.contacto_id "
             " WHERE ac.conjunto_id = %s ORDER BY ac.asignado_at ASC",
             (row[0],)

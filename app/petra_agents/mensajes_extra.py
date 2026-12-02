@@ -20,7 +20,7 @@ def listar_por_padre(parent_clave):
         with _conn() as conn:
             rows = conn.execute(
                 "SELECT id, parent_clave, orden, contenido, activo "
-                "FROM petra_mensajes_extra "
+                "FROM qr.petra_mensajes_extra "
                 "WHERE parent_clave=%s "
                 "ORDER BY orden, id",
                 (parent_clave,),
@@ -42,7 +42,7 @@ def crear(parent_clave, contenido, orden=0):
         raise ValueError("parent_clave y contenido requeridos")
     with _conn() as conn:
         row = conn.execute(
-            "INSERT INTO petra_mensajes_extra "
+            "INSERT INTO qr.petra_mensajes_extra "
             "(parent_clave, orden, contenido, activo) "
             "VALUES (%s, %s, %s, TRUE) RETURNING id",
             (parent_clave, int(orden or 0), contenido),
@@ -52,7 +52,7 @@ def crear(parent_clave, contenido, orden=0):
 
 def eliminar(mid):
     with _conn() as conn:
-        conn.execute("DELETE FROM petra_mensajes_extra WHERE id=%s", (int(mid),))
+        conn.execute("DELETE FROM qr.petra_mensajes_extra WHERE id=%s", (int(mid),))
 
 
 def enviar_extras(telefono, parent_clave, variables=None):

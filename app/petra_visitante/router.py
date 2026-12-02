@@ -1874,7 +1874,7 @@ def _procesar_flow_submit(conn, telefono, meta, flow_response):
     # 1) petra_interesados_qr: una fila con todos los inmueble_ids.
     try:
         conn.execute(
-            "INSERT INTO petra_interesados_qr "
+            "INSERT INTO qr.petra_interesados_qr "
             "(interesado_telefono, interesado_nombre, interesado_username, "
             " conjunto_id, inmueble_ids) "
             "VALUES (%s, %s, %s, %s, %s)",
@@ -1889,7 +1889,7 @@ def _procesar_flow_submit(conn, telefono, meta, flow_response):
     for inm in items:
         try:
             conn.execute(
-                "INSERT INTO visitante_contactos "
+                "INSERT INTO qr.visitante_contactos "
                 "(telefono, contacto_nombre, conjunto_id, inmueble_id) "
                 "VALUES (%s, %s, %s, %s)",
                 (telefono, nombre_in, conjunto["id"], int(inm["id"])),
@@ -2060,7 +2060,7 @@ def _pedir_contactos_carrito(conn, telefono, conjunto, meta, operacion):
     # 1) petra_interesados_qr: una sola fila con todos los inmueble_ids.
     try:
         conn.execute(
-            "INSERT INTO petra_interesados_qr "
+            "INSERT INTO qr.petra_interesados_qr "
             "(interesado_telefono, interesado_nombre, interesado_username, "
             " conjunto_id, inmueble_ids) "
             "VALUES (%s, %s, %s, %s, %s)",
@@ -2075,7 +2075,7 @@ def _pedir_contactos_carrito(conn, telefono, conjunto, meta, operacion):
     for inm in items:
         try:
             conn.execute(
-                "INSERT INTO visitante_contactos "
+                "INSERT INTO qr.visitante_contactos "
                 "(telefono, contacto_nombre, conjunto_id, inmueble_id) "
                 "VALUES (%s, %s, %s, %s)",
                 (telefono, nombre_in, conjunto["id"], int(inm["id"])),
@@ -2183,7 +2183,7 @@ def _marcar_contactar(conn, telefono, conjunto, meta, operacion, inmueble_id):
         except Exception:
             nombre = None
         conn.execute(
-            "INSERT INTO visitante_contactos "
+            "INSERT INTO qr.visitante_contactos "
             "(telefono, contacto_nombre, conjunto_id, inmueble_id) "
             "VALUES (%s, %s, %s, %s)",
             (telefono, nombre, conjunto["id"], iid),
@@ -2470,7 +2470,7 @@ def _listar_mis_busquedas(conn, telefono):
     rows = conn.execute(
         "SELECT v.id, v.creado_en, i.tipo, i.nro, i.operacion, i.precio, "
         "       c.nombre "
-        "FROM visitante_contactos v "
+        "FROM qr.visitante_contactos v "
         "JOIN inmuebles_visitante i ON i.id=v.inmueble_id "
         "JOIN conjuntos_visitante c ON c.id=v.conjunto_id "
         "WHERE v.telefono = %s "

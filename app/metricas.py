@@ -47,7 +47,7 @@ def marcar_paso(etapa, resultado, tiempo_ms=None, error=None, telefono=None):
     try:
         with _db._conexion_directa(timeout=2) as conn:
             conn.execute(
-                "INSERT INTO petra_paso_eventos "
+                "INSERT INTO qr.petra_paso_eventos "
                 "(etapa, resultado, tiempo_ms, error, telefono, ambiente) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
                 (etapa[:100], resultado, tiempo_ms,

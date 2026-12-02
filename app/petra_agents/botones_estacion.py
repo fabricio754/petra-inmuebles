@@ -43,7 +43,7 @@ def listar_por_estado(estado_key):
             rows = conn.execute(
                 "SELECT id, estado_key, tipo, boton_id, titulo, "
                 "texto_respuesta, orden, activo, clave_texto, accion, payload "
-                "FROM petra_botones_estacion "
+                "FROM qr.petra_botones_estacion "
                 "WHERE estado_key=%s "
                 "ORDER BY tipo, orden, id",
                 (estado_key,),
@@ -61,7 +61,7 @@ def listar_por_clave(clave_texto):
             rows = conn.execute(
                 "SELECT id, estado_key, tipo, boton_id, titulo, "
                 "texto_respuesta, orden, activo, clave_texto, accion, payload "
-                "FROM petra_botones_estacion "
+                "FROM qr.petra_botones_estacion "
                 "WHERE clave_texto=%s "
                 "ORDER BY orden, id",
                 (clave_texto,),
@@ -133,7 +133,7 @@ def resolver_custom(button_id):
         with _conn() as conn:
             row = conn.execute(
                 "SELECT estado_key, texto_respuesta, accion, payload "
-                "FROM petra_botones_estacion "
+                "FROM qr.petra_botones_estacion "
                 "WHERE id=%s AND tipo='custom' AND activo=TRUE",
                 (bid,),
             ).fetchone()
@@ -172,7 +172,7 @@ def crear_custom(estado_key, titulo, texto_respuesta, orden=0,
         raise ValueError("payload requerido para accion=disparar_boton")
     with _conn() as conn:
         row = conn.execute(
-            "INSERT INTO petra_botones_estacion "
+            "INSERT INTO qr.petra_botones_estacion "
             "(estado_key, tipo, boton_id, titulo, texto_respuesta, orden, "
             "activo, clave_texto, accion, payload) "
             "VALUES (%s, 'custom', '', %s, %s, %s, TRUE, %s, %s, %s) RETURNING id",
@@ -181,7 +181,7 @@ def crear_custom(estado_key, titulo, texto_respuesta, orden=0,
         ).fetchone()
         new_id = row[0]
         conn.execute(
-            "UPDATE petra_botones_estacion SET boton_id=%s WHERE id=%s",
+            "UPDATE qr.petra_botones_estacion SET boton_id=%s WHERE id=%s",
             (f"CUSTOM_{new_id}", new_id),
         )
     return new_id
@@ -189,7 +189,7 @@ def crear_custom(estado_key, titulo, texto_respuesta, orden=0,
 
 def eliminar(regla_id):
     with _conn() as conn:
-        conn.execute("DELETE FROM petra_botones_estacion WHERE id=%s", (int(regla_id),))
+        conn.execute("DELETE FROM qr.petra_botones_estacion WHERE id=%s", (int(regla_id),))
 
 
 def toggle_override(estado_key, boton_id, oculto):
@@ -201,18 +201,18 @@ def toggle_override(estado_key, boton_id, oculto):
     activo = not bool(oculto)
     with _conn() as conn:
         existe = conn.execute(
-            "SELECT id FROM petra_botones_estacion "
+            "SELECT id FROM qr.petra_botones_estacion "
             "WHERE estado_key=%s AND tipo='override' AND boton_id=%s",
             (estado_key, boton_id),
         ).fetchone()
         if existe:
             conn.execute(
-                "UPDATE petra_botones_estacion SET activo=%s WHERE id=%s",
+                "UPDATE qr.petra_botones_estacion SET activo=%s WHERE id=%s",
                 (activo, existe[0]),
             )
         else:
             conn.execute(
-                "INSERT INTO petra_botones_estacion "
+                "INSERT INTO qr.petra_botones_estacion "
                 "(estado_key, tipo, boton_id, titulo, orden, activo) "
                 "VALUES (%s, 'override', %s, NULL, 0, %s)",
                 (estado_key, boton_id, activo),

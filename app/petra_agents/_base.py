@@ -68,7 +68,7 @@ def log_turno(telefono, texto_u, texto_a, latencia_ms, error, agente):
     try:
         with _db._conexion_directa(timeout=5) as conn:
             conn.execute(
-                "INSERT INTO petra_llm_logs "
+                "INSERT INTO qr.petra_llm_logs "
                 "(telefono, texto_usuario, texto_asistente, latencia_ms, "
                 "error, rama) VALUES (%s, %s, %s, %s, %s, %s)",
                 (telefono, texto_u, texto_a, latencia_ms,

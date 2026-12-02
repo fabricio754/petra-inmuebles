@@ -271,7 +271,7 @@ def _webhook_queue_health():
     try:
         with db._conexion() as conn:
             fila = conn.execute(
-                "SELECT COUNT(*) FROM webhook_queue "
+                "SELECT COUNT(*) FROM qr.webhook_queue "
                 "WHERE estado='pending' AND recibido_at < NOW() - INTERVAL '1 minute'"
             ).fetchone()
         pendientes = fila[0] if fila else 0
@@ -419,7 +419,7 @@ def _petra_retry_integraciones():
             ids = [r[0] for r in rows]
             if ids:
                 conn.execute(
-                    "UPDATE petra_integracion_errores SET estado='reintentando', updated_at=NOW() WHERE id = ANY(%s)",
+                    "UPDATE qr.petra_integracion_errores SET estado='reintentando', updated_at=NOW() WHERE id = ANY(%s)",
                     (ids,),
                 )
         for (eid, prov, op, _ent_t, _ent_id, payload, intentos) in rows:
@@ -467,7 +467,7 @@ def _petra_nudge_autorizaciones():
             rows = conn.execute(
                 """SELECT a.id, a.agente_id, c.telefono, a.conjunto_nombre,
                           EXTRACT(DAY FROM NOW() - a.updated_at)::int AS dias
-                   FROM petra_autorizaciones_admin a
+                   FROM qr.petra_autorizaciones_admin a
                    JOIN petra_contactos c ON c.id = a.agente_id
                    WHERE a.estado IN ('kit_enviado','en_gestion')
                      AND EXTRACT(DAY FROM NOW() - a.updated_at)::int IN (3,7,14)
@@ -486,13 +486,13 @@ def _petra_nudge_autorizaciones():
                                {"id": f"AUTH_{aid}_RECHAZADA", "title": "No se pudo"},
                            ]}
                 conn.execute(
-                    """INSERT INTO petra_outbound_queue
+                    """INSERT INTO qr.petra_outbound_queue
                        (contacto_id, telefono, tipo, payload, origen, estado)
                        VALUES (%s,%s,'buttons',%s::jsonb,'nudge_autorizacion','pendiente')""",
                     (agente_id, tel, _json.dumps(payload, ensure_ascii=False)),
                 )
                 conn.execute(
-                    "UPDATE petra_autorizaciones_admin SET updated_at=NOW() WHERE id=%s",
+                    "UPDATE qr.petra_autorizaciones_admin SET updated_at=NOW() WHERE id=%s",
                     (aid,),
                 )
         if rows:
@@ -612,7 +612,7 @@ def _petra_auto_marcar_kits_enviados():
                 qr_url = None
                 try:
                     qr_row = conn.execute(
-                        "SELECT e.qr_slug FROM petra_edificios e "
+                        "SELECT e.qr_slug FROM qr.petra_edificios e "
                         "JOIN petra_contacto_roles r "
                         "  ON r.edificio_id = e.id AND r.contacto_id = %s "
                         "  AND r.rol = 'agente_petra' "
@@ -968,7 +968,7 @@ def _petra_nudge_buscador_seguimiento():
                 """
                 SELECT vc.telefono, MAX(vc.creado_en) AS ultimo_pedido,
                        pc.meta->>'ultimo_fup_busc' AS ultimo_fup
-                  FROM visitante_contactos vc
+                  FROM qr.visitante_contactos vc
                   JOIN petra_contactos pc ON pc.telefono = vc.telefono
                  WHERE vc.telefono IS NOT NULL AND vc.telefono <> ''
                  GROUP BY vc.telefono, pc.meta
@@ -1065,7 +1065,7 @@ def _petra_nudge_mejora_busqueda():
             rows = conn.execute(
                 """
                 SELECT vc.telefono, MAX(vc.creado_en) AS ultimo
-                  FROM visitante_contactos vc
+                  FROM qr.visitante_contactos vc
                   JOIN petra_contactos pc ON pc.telefono = vc.telefono
                  WHERE vc.telefono IS NOT NULL AND vc.telefono <> ''
                  GROUP BY vc.telefono, pc.meta
@@ -1152,12 +1152,12 @@ def _petra_chequear_alertas_metricas():
              COUNT(*)                                    AS total,
              COUNT(*) FILTER (WHERE resultado='ok')      AS ok,
              COUNT(*) FILTER (WHERE resultado='fallo')   AS fallo,
-             (SELECT error FROM petra_paso_eventos p2
+             (SELECT error FROM qr.petra_paso_eventos p2
                WHERE p2.etapa = p.etapa
                  AND p2.resultado = 'fallo'
                  AND p2.ts > NOW() - INTERVAL '1 hour'
                ORDER BY p2.ts DESC LIMIT 1)              AS ultimo_error
-        FROM petra_paso_eventos p
+        FROM qr.petra_paso_eventos p
        WHERE ambiente = 'prod'
          AND ts > NOW() - INTERVAL '1 hour'
        GROUP BY etapa

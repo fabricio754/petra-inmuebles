@@ -56,7 +56,7 @@ def _log_tool_call(telefono, cid, fase, mensaje_user, tool_nombre,
             res_json = {"_repr": str(tool_resultado)[:2000]}
         with _db._conexion_directa(timeout=3) as conn:
             conn.execute(
-                "INSERT INTO petra_tool_calls "
+                "INSERT INTO qr.petra_tool_calls "
                 "(telefono, cid, fase, mensaje_user, tool_nombre, "
                 " tool_args, tool_resultado, ok, latencia_ms, modelo) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",

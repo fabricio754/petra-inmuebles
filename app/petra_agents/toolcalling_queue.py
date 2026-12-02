@@ -28,7 +28,7 @@ def encolar(telefono, texto, cid, fase, error):
     try:
         with _conn() as conn:
             conn.execute(
-                "INSERT INTO petra_mensajes_pendientes_llm "
+                "INSERT INTO qr.petra_mensajes_pendientes_llm "
                 "(telefono, texto, cid, fase, ultimo_error, siguiente_at) "
                 "VALUES (%s, %s, %s, %s, %s, NOW() + INTERVAL '%s minutes')",
                 (telefono, (texto or "")[:4000], cid, fase or "",
@@ -107,7 +107,7 @@ def procesar_pendientes():
         with _conn() as conn:
             pendientes = conn.execute(
                 "SELECT id, telefono, texto, cid, fase, intentos "
-                "FROM petra_mensajes_pendientes_llm "
+                "FROM qr.petra_mensajes_pendientes_llm "
                 "WHERE estado='pendiente' AND siguiente_at <= NOW() "
                 "ORDER BY created_at LIMIT 50"
             ).fetchall()
@@ -126,7 +126,7 @@ def procesar_pendientes():
         if ok:
             with _conn() as conn2:
                 conn2.execute(
-                    "UPDATE petra_mensajes_pendientes_llm "
+                    "UPDATE qr.petra_mensajes_pendientes_llm "
                     "SET estado='resuelto', resuelto_at=NOW() WHERE id=%s",
                     (pid,),
                 )
@@ -138,7 +138,7 @@ def procesar_pendientes():
             if nuevo_intentos >= MAX_INTENTOS:
                 with _conn() as conn2:
                     conn2.execute(
-                        "UPDATE petra_mensajes_pendientes_llm "
+                        "UPDATE qr.petra_mensajes_pendientes_llm "
                         "SET estado='abandonado', intentos=%s "
                         "WHERE id=%s",
                         (nuevo_intentos, pid),
@@ -158,7 +158,7 @@ def procesar_pendientes():
                 backoff_mins = BACKOFF_MINUTOS * (2 ** min(nuevo_intentos - 1, 5))
                 with _conn() as conn2:
                     conn2.execute(
-                        "UPDATE petra_mensajes_pendientes_llm "
+                        "UPDATE qr.petra_mensajes_pendientes_llm "
                         "SET intentos=%s, "
                         "    siguiente_at = NOW() + INTERVAL '%s minutes' "
                         "WHERE id=%s",
