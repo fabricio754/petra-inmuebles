@@ -1,6 +1,6 @@
 # Plan: separar Petra en servicios independientes (versión "bien hecha")
 
-Fecha: 2026-12-02 · Estado: propuesta, pendiente OK de Fabricio.
+Fecha: 2026-12-02 · Estado: aprobado por Fabricio (OK general para PRs, 2026-12-02).
 
 ## Principio
 
@@ -73,12 +73,15 @@ asignando cada cron de `scheduler.py` al servicio que lo corre.
 | `petra_nudges` | QR, Panel | QR | API |
 | `petra_anuncios_detectados` | QR, Panel | QR | API |
 
-### Tablas sin uso en el código (3)
+### Tablas sin uso en este repo (3)
 
-`one_shot_migrations`, `soy_petra_social_tokens`, `petra_staging_whitelist`.
-Antes de borrar: confirmar que `petra-social-api-prod` (repo `petra-videos`)
-no usa `soy_petra_social_tokens`. Si la usa, **hay un 4.º servicio en la
-misma DB** y entra en este plan.
+- `soy_petra_social_tokens`: **la usa `petra-social-api-prod`** (repo
+  `petra-videos`, `social-api/src/store.js`) para guardar tokens de
+  Meta/Google. Es un 4.º servicio en la DB, pero ya aislado: única tabla,
+  nadie más la toca. En Fase 1 va a su propio schema `social` con su
+  propio usuario de DB.
+- `one_shot_migrations`, `petra_staging_whitelist`: sin uso → borrar en
+  Fase 1.
 
 ### Lecturas cruzadas que se vuelven vistas publicadas
 
@@ -119,7 +122,9 @@ sin OK, cada paso reversible solo. Bot principal (+573001278631 /
    publicadas de los otros. La DB impide escrituras ajenas. *Verificar
    antes que el plan de Render permite `CREATE ROLE`.*
 3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
-4. Borrar tablas muertas (tras confirmar lo de social-api).
+4. Schema `social` para `soy_petra_social_tokens` + usuario propio para
+   `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).
+5. Borrar `one_shot_migrations` y `petra_staging_whitelist`.
 
 ### Fase 2 — APIs internas y eventos (riesgo medio-alto, ~8 PRs)
 
@@ -168,8 +173,8 @@ operativo es el mismo.
      mandato_nota, datos_pedidos_a_propietario_at, gestionado_por_petra).
    - Migración en Fase 1: crear tabla nueva, copiar datos, el cron del
      pipeline escribe en la nueva, después se borran las columnas viejas.
-2. **¿`petra-social-api` usa la DB?** Define si es un 4.º servicio en el
-   plan.
+2. ✅ **`petra-social-api` sí usa la DB** (confirmado 2026-12-02): solo
+   `soy_petra_social_tokens`. Entra en Fase 1 como schema `social`.
 3. **Congelamientos:** durante cada PR de Fase 0/1, el módulo que se mueve
    no recibe otros cambios (dura lo que dura ese PR).
 
