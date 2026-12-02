@@ -1,0 +1,51 @@
+[importlinter]
+root_package = app
+include_external_packages = False
+
+# Fronteras entre servicios (docs/plan-separacion-repos.md, fase 0).
+# grimp cuenta también los imports dentro de funciones.
+
+[importlinter:contract:propietarios-aislado]
+name = Propietarios no depende del bot QR ni del panel
+type = forbidden
+source_modules =
+    app.propietarios_server
+    app.scheduler_propietarios
+    app.petra_kapso
+    app.asistente
+forbidden_modules =
+    app.server
+    app.scheduler
+    app.webhook_worker
+    app.whatsapp
+    app.tools
+    app.petra
+    app.petra_core
+    app.petra_router
+    app.petra_match
+    app.petra_mcp
+    app.petra_agents
+    app.petra_visitante
+    app.petra_panel
+    app.panel_server
+
+[importlinter:contract:db-base]
+name = La capa DB y los flags no dependen de ningún servicio
+type = forbidden
+source_modules =
+    app.db
+    app.panel.flags
+    app.petra_wa
+forbidden_modules =
+    app.server
+    app.scheduler
+    app.scheduler_propietarios
+    app.propietarios_server
+    app.panel_server
+    app.petra_panel
+    app.petra_kapso
+    app.asistente
+    app.petra_core
+    app.petra_agents
+    app.petra_visitante
+    app.whatsapp
