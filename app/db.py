@@ -215,8 +215,16 @@ def _preparar(pool):
             conn.execute(f.read())
         # Cambios nuevos de schema: migraciones versionadas (mismo lock y
         # misma transacción que schema.sql).
+        # Si una migración falla, se revierte SOLO esa parte (savepoint) y el
+        # servicio sigue arrancando con el schema anterior: una migración rota
+        # no debe tumbar el bot. Queda en logs/Sentry como error.
         from app import migraciones
-        migraciones.aplicar(conn)
+        try:
+            with conn.transaction():
+                migraciones.aplicar(conn)
+        except Exception:
+            log.exception("[migraciones] FALLÓ — se revirtió; el servicio "
+                          "sigue con el schema anterior. Revisar YA.")
         _sembrar_propietarios_dummy_al_boot(conn)
         _corregir_precios_inmuebles_al_boot(conn)
         _desactivar_inmuebles_al_boot(conn)
