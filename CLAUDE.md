@@ -117,6 +117,12 @@ Antes de hacerlo, preguntate si no alcanza con tests + CI + rollback. La respues
 El código está medio modularizado. Objetivo: una carpeta por bot + una
 por panel. Extracción incremental, un PR por pedazo.
 
+**Servicio propietarios (`app/propietarios/`)** — ya extraído (fase 0, 0.6):
+`server.py` (entry point), `scheduler.py` (3 crons Kapso), `petra_kapso.py`, `asistente.py`.
+Los nombres viejos (`app.petra_kapso`, `app.asistente`, `app.scheduler_propietarios`,
+`app.propietarios_server`) son alias del mismo módulo. No puede importar nada del bot QR
+ni del panel: lo valida `.importlinter` en pytest.
+
 **Módulos planos (en `app/`):**
 - `server.py` — Flask app, registra blueprints.
 - `db.py` — pool Postgres + schema.sql loader.
