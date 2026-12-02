@@ -38,13 +38,23 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 
 ## Arquitectura: servicios en Render
 
-Hoy el repo `petra-inmuebles` levanta **Panel + Bot Petra en el mismo deploy** (una app Flask). No son servicios separados, aunque el panel se ve como una cosa aparte.
+El repo tiene **dos entry points** de Flask:
+- `app/server.py:app` — bot (webhooks de WhatsApp/Kapso, scheduler, flujos).
+- `app/panel_server.py:app` — panel admin (`/panel/petra/*`).
 
-Servicios activos:
-- `petra-inmuebles-prod` (prod) — rama `main` → petra-inmuebles.onrender.com + panel.soypetra.com
-- `petra-web-prod` (landing) — rama `main` → soypetra.com
-- `petra-social-api-prod` (API redes) — rama `main` → petra-social-api.onrender.com
+Ambos comparten la misma DB `petra-db-prod` y el mismo código de `app/`.
+
+Servicios activos en Render:
+- `petra-inmuebles-prod` (bot + panel, por ahora en el mismo servicio) — rama `main` → petra-inmuebles.onrender.com + panel.soypetra.com. Start: `gunicorn app.server:app`.
+- `petra-web-prod` (landing) — rama `main` → soypetra.com.
+- `petra-social-api-prod` (API redes) — rama `main` → petra-social-api.onrender.com.
 - Postgres `petra-db-prod` — única DB. Backup = Point-in-Time Recovery (3 días).
+
+**Separación en curso:** vamos a dividir `petra-inmuebles-prod` en dos servicios:
+- `petra-bot-prod` — bot, scheduler, webhooks. Start command: `gunicorn app.server:app` + env `ENABLE_PANEL=0`.
+- `petra-panel-prod` — panel admin. Start command: `gunicorn app.panel_server:app`. Dominio: `panel.soypetra.com`.
+
+La separación permite deploys independientes (cambiar el panel no reinicia el bot).
 
 Servicio apagado:
 - `petra-staging` — suspendido el 2026-12-01. Tenía la rama `develop` y compartía DB con prod (riesgo real). Lo cerramos porque CI (pytest + evals + Claude Approvals) atrapa lo que antes probábamos ahí, y porque un error en staging volteaba prod.
