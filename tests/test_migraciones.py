@@ -77,3 +77,42 @@ def test_migraciones_aplicadas_en_la_db_de_ci():
         except psycopg.errors.UndefinedTable:
             pytest.skip("migraciones no aplicadas en esta DB")
     assert hechas >= {v for v, _, _ in migraciones.listar()}
+
+
+def test_migracion_rota_no_tumba_el_arranque(monkeypatch, tmp_path):
+    """Si una migración falla, db._preparar la revierte (savepoint) y sigue."""
+    from app import db
+    (tmp_path / "001_ok.sql").write_text(
+        "CREATE TABLE IF NOT EXISTS t_mig_ok_" + uuid.uuid4().hex[:6] + " (x int);")
+    (tmp_path / "002_rota.sql").write_text("ESTO NO ES SQL;")
+    monkeypatch.setattr(migraciones, "CARPETA", str(tmp_path))
+    monkeypatch.setenv("APLICAR_SCHEMA", "1")
+    monkeypatch.setattr(db, "_HOOKS_AL_PREPARAR", [])
+    esquema = "t_boot_" + uuid.uuid4().hex[:8]
+    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+        c.execute(f"CREATE SCHEMA {esquema}")
+        c.commit()
+
+    class _Pool:
+        def connection(self_inner):
+            conn = psycopg.connect(os.environ["DATABASE_URL"])
+            conn.execute(f"SET search_path TO {esquema}, public")
+            return conn
+    monkeypatch.setattr(db, "SCHEMA_PATH", str(tmp_path / "vacio.sql"))
+    (tmp_path / "vacio.sql").write_text("SELECT 1;")
+    for fn in ("_sembrar_propietarios_dummy_al_boot", "_corregir_precios_inmuebles_al_boot",
+               "_desactivar_inmuebles_al_boot", "_agentes_viejos_a_pendiente_al_boot",
+               "_cargar_datos_iniciales"):
+        monkeypatch.setattr(db, fn, lambda conn: None)
+    try:
+        db._preparar(_Pool())  # no lanza
+        with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+            n = c.execute(
+                "SELECT count(*) FROM information_schema.tables "
+                "WHERE table_schema=%s AND table_name='schema_migraciones'",
+                (esquema,)).fetchone()[0]
+        assert n == 0, "la corrida rota se revierte entera"
+    finally:
+        with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+            c.execute(f"DROP SCHEMA {esquema} CASCADE")
+            c.commit()
