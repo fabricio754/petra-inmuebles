@@ -96,6 +96,50 @@ No tenemos staging. Si en algún momento hace falta uno (para probar algo que CI
 
 Antes de hacerlo, preguntate si no alcanza con tests + CI + rollback. La respuesta casi siempre es que alcanza.
 
+## Mapa de módulos y estado de modularización
+
+El código está medio modularizado. Objetivo: una carpeta por bot + una
+por panel. Extracción incremental, un PR por pedazo.
+
+**Módulos planos (en `app/`):**
+- `server.py` — Flask app, registra blueprints.
+- `db.py` — pool Postgres + schema.sql loader.
+- `scheduler.py` — crons (solo prod).
+- `whatsapp.py` — cliente WhatsApp Meta API.
+- `petra_wa.py` — integración Kapso.
+- `petra_kapso.py` — webhooks Kapso.
+- `webhook_worker.py` — spool de mensajes entrantes.
+- `tools.py` — rutas `/tools`.
+- `asistente.py` — asistente de borradores.
+- `metricas.py` — métricas.
+- `staging_router.py` — DEPRECADO (staging murió, dejar hasta limpiar).
+
+**Bot Petra (lógica del bot principal, hoy disperso):**
+- `petra.py` — rutas públicas `/petra`.
+- `petra_core.py` — flujo registro propietario.
+- `petra_router.py` — ruteo de mensajes.
+- `petra_match.py` — match propietario/visitante.
+- `petra_mcp.py` — MCP server.
+- `petra_agents/` — agentes de conversación.
+- `petra_visitante/` — módulo de visitantes QR.
+- → destino: `app/bot_petra/` (hoy stub con docstring).
+
+**Panel admin (hoy un solo archivo gigante):**
+- `petra_panel.py` — **11,544 líneas**. Todo el panel `/panel/petra/*`.
+- → destino: `app/panel/{flags,deploys,broadcasts,agentes,conjuntos}/`.
+
+**Bots nuevos (stubs preparados, sin lógica):**
+- `app/bot_anunciantes/` — captación de anunciantes.
+- `app/bot_verificador/` — validación de identidad vía Auco.
+- `app/bot_interesados/` — leads desde QR/link.
+
+**Reglas al mover código:**
+1. Un PR por pedazo. No big-bang refactors.
+2. Re-exportar lo movido desde la ubicación vieja para no romper imports.
+3. Mantener url_prefix de las rutas.
+4. CI (pytest + evals) verde antes y después.
+5. Probar la ruta migrada en el panel real antes de borrar la ubicación vieja.
+
 ## Rollback de deploys en Render
 
 Si un deploy rompe prod:
