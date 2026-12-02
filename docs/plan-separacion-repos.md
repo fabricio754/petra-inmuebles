@@ -59,7 +59,7 @@ asignando cada cron de `scheduler.py` al servicio que lo corre.
 |---|---|---|---|
 | `mensajes` | QR, Propietarios, Panel | Partir: `qr.mensajes` y `propietarios.mensajes` | Panel lee vista unificada `v_mensajes` |
 | `meta` (clave-valor) | QR, Propietarios, Panel | Partir por servicio | Cada uno su tabla |
-| `inmuebles_visitante` | QR (alta), Propietarios (pipeline), Panel | **Decisión pendiente** (ver abajo) | API |
+| `inmuebles_visitante` | QR (alta), Propietarios (pipeline), Panel | **Partir** (decidido): datos del inmueble → QR; seguimiento al propietario → `propietarios.seguimiento` | Propietarios lee datos por vista; Panel edita por API |
 | `petra_bienvenidas_enviadas` | Propietarios, Panel | Propietarios | API |
 | `petra_contactos` | QR, Panel | QR | API |
 | `petra_contacto_roles` | QR, Panel | QR | API |
@@ -160,10 +160,14 @@ operativo es el mismo.
 
 ## Decisiones que necesito de Fabricio
 
-1. **¿Quién es dueño de `inmuebles_visitante`?** Hoy QR la crea (alta
-   desde el flujo QR), Propietarios la avanza (pipeline) y Panel la edita.
-   Propuesta: **Propietarios** es dueño (el inmueble es del propietario);
-   QR emite el evento "inmueble registrado" y Propietarios lo inserta.
+1. ✅ **`inmuebles_visitante` se parte** (decidido 2026-12-02):
+   - Se queda en QR con los datos del inmueble (conjunto, tipo, nro,
+     operación, habitaciones, baños, m², precio, teléfono, activo).
+   - Nueva tabla de Propietarios `seguimiento` (inmueble_id,
+     bienvenida_at, ofrecer_petra_at, ofrecer_credito_at, mandato_at,
+     mandato_nota, datos_pedidos_a_propietario_at, gestionado_por_petra).
+   - Migración en Fase 1: crear tabla nueva, copiar datos, el cron del
+     pipeline escribe en la nueva, después se borran las columnas viejas.
 2. **¿`petra-social-api` usa la DB?** Define si es un 4.º servicio en el
    plan.
 3. **Congelamientos:** durante cada PR de Fase 0/1, el módulo que se mueve
