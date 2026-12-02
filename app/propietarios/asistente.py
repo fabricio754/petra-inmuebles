@@ -241,7 +241,7 @@ _TZ_CO = timezone(timedelta(hours=-5))
 
 # Condición SQL: el teléfono de la fila (columna `telefono`) no está ignorado.
 _NO_IGNORADO = ("right(regexp_replace(telefono, '[^0-9]', '', 'g'), 10) NOT IN "
-                "(SELECT right(telefono, 10) FROM asistente_ignorados)")
+                "(SELECT right(telefono, 10) FROM propietarios.asistente_ignorados)")
 
 _SQL_KAPSO = ("SELECT id, direccion, tipo, resumen, payload, fecha, wa_msg_id "
               "  FROM mensajes WHERE telefono = %s AND left(tipo, 6) = 'kapso_' ")
@@ -253,12 +253,12 @@ _SQL_KAPSO = ("SELECT id, direccion, tipo, resumen, payload, fecha, wa_msg_id "
 
 def guia_vigente(conn):
     row = conn.execute(
-        "SELECT version, texto FROM asistente_guia WHERE NOT deshecha "
+        "SELECT version, texto FROM propietarios.asistente_guia WHERE NOT deshecha "
         " ORDER BY version DESC LIMIT 1").fetchone()
     if row:
         return row[0], row[1]
     row = conn.execute(
-        "INSERT INTO asistente_guia (texto, origen, cambio) "
+        "INSERT INTO propietarios.asistente_guia (texto, origen, cambio) "
         "VALUES (%s, 'inicial', 'Guía inicial') RETURNING version",
         (GUIA_INICIAL,)).fetchone()
     return row[0], GUIA_INICIAL
@@ -533,7 +533,7 @@ MAX_CASOS_RECIENTES = 10
 def _casos_recientes(conn, excluir_id=None):
     """Últimos casos ya resueltos: (propuesta, lo que envió Fabricio)."""
     rows = conn.execute(
-        "SELECT accion, borrador, final_texto FROM asistente_borradores "
+        "SELECT accion, borrador, final_texto FROM propietarios.asistente_borradores "
         " WHERE estado = 'respondido' AND final_texto IS NOT NULL "
         "   AND (%s::bigint IS NULL OR id <> %s) "
         " ORDER BY id DESC LIMIT %s",
@@ -573,7 +573,7 @@ def aprender(conn, tel, propuesta, final, excluir_id=None):
     if not detalle or nueva.strip() == guia.strip():
         return None, costo
     conn.execute(
-        "INSERT INTO asistente_guia (texto, origen, cambio) "
+        "INSERT INTO propietarios.asistente_guia (texto, origen, cambio) "
         "VALUES (%s, 'aprendizaje', %s)", (nueva, cambio[:500]))
     return cambio + "\n\n" + "\n".join(detalle), costo
 
@@ -658,7 +658,7 @@ def botones_para(bid, accion):
 def _enviar_al_operador(conn, bid, ventana_abierta=None):
     from app.propietarios import petra_kapso as _k
     row = conn.execute(
-        "SELECT telefono, entrada, accion, borrador, version FROM asistente_borradores "
+        "SELECT telefono, entrada, accion, borrador, version FROM propietarios.asistente_borradores "
         " WHERE id = %s", (bid,)).fetchone()
     if not row:
         return
@@ -666,7 +666,7 @@ def _enviar_al_operador(conn, bid, ventana_abierta=None):
     if ventana_abierta is None:
         ventana_abierta = _ventana_abierta(conn)
     if not ventana_abierta:
-        conn.execute("UPDATE asistente_borradores SET estado='pendiente_ventana', "
+        conn.execute("UPDATE propietarios.asistente_borradores SET estado='pendiente_ventana', "
                      "actualizado_en=NOW() WHERE id=%s", (bid,))
         _pedir_reabrir(conn)
         return
@@ -687,7 +687,7 @@ def _enviar_al_operador(conn, bid, ventana_abierta=None):
         r2 = _k.send_text(op, borrador) if r1.get("ok") else {"ok": False}
     ok = r1.get("ok") and r2.get("ok")
     conn.execute(
-        "UPDATE asistente_borradores SET estado=%s, operador_ctx_wamid=%s, "
+        "UPDATE propietarios.asistente_borradores SET estado=%s, operador_ctx_wamid=%s, "
         "operador_wamid=%s, error=%s, actualizado_en=NOW() WHERE id=%s",
         ("enviado_operador" if ok else "fallo", r1.get("message_id"),
          r2.get("message_id"),
@@ -747,7 +747,7 @@ def _generar(conn, tel, ultimo_in_id, entrada, instruccion=None, previo=None,
         log.exception("[asistente] redactar fallo tel=%s", tel)
         conn.rollback()  # por si el fallo dejó la transacción abortada
         bid = conn.execute(
-            "INSERT INTO asistente_borradores (telefono, ultimo_in_id, version, entrada, "
+            "INSERT INTO propietarios.asistente_borradores (telefono, ultimo_in_id, version, entrada, "
             " instruccion, estado, error, modelo) VALUES (%s,%s,%s,%s,%s,'fallo',%s,%s) "
             "RETURNING id",
             (tel, ultimo_in_id, version, entrada, instruccion, str(e)[:500], MODELO)
@@ -757,7 +757,7 @@ def _generar(conn, tel, ultimo_in_id, entrada, instruccion=None, previo=None,
         return bid
     accion = res["accion"]
     bid = conn.execute(
-        "INSERT INTO asistente_borradores (telefono, ultimo_in_id, version, entrada, "
+        "INSERT INTO propietarios.asistente_borradores (telefono, ultimo_in_id, version, entrada, "
         " instruccion, accion, borrador, estado, guia_version, modelo, input_tokens, "
         " output_tokens, cache_read_tokens, cache_write_tokens, costo_usd, error) "
         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
@@ -794,7 +794,7 @@ def _generar_nuevos(conn, desde):
         if hechos >= MAX_POR_TICK:
             break
         corte_b = conn.execute(
-            "SELECT COALESCE(MAX(ultimo_in_id), 0) FROM asistente_borradores "
+            "SELECT COALESCE(MAX(ultimo_in_id), 0) FROM propietarios.asistente_borradores "
             " WHERE telefono = %s", (tel,)).fetchone()[0]
         if corte_b >= ultimo_in:
             continue  # ya hay borrador para estos mensajes
@@ -815,7 +815,7 @@ def _generar_nuevos(conn, desde):
                       if es_entrada_relevante(t, e)]
         if not relevantes:
             conn.execute(
-                "INSERT INTO asistente_borradores (telefono, ultimo_in_id, entrada, "
+                "INSERT INTO propietarios.asistente_borradores (telefono, ultimo_in_id, entrada, "
                 " accion, estado, error) VALUES (%s,%s,%s,'ignorar','ignorado',%s)",
                 (tel, ultimo_in, "\n".join(entradas)[:2000], "sin mensajes relevantes"))
             conn.commit()
@@ -842,7 +842,7 @@ def _activacion(conn):
 
 def _procesar_respuestas(conn):
     rows = conn.execute(
-        "SELECT id, telefono, ultimo_in_id, accion, borrador FROM asistente_borradores "
+        "SELECT id, telefono, ultimo_in_id, accion, borrador FROM propietarios.asistente_borradores "
         " WHERE estado IN ('enviado_operador', 'pendiente_ventana') "
         "   AND " + _NO_IGNORADO + " "
         "   AND creado_en > NOW() - INTERVAL '3 days' ORDER BY id").fetchall()
@@ -866,7 +866,7 @@ def _procesar_respuestas(conn):
         final = "\n\n".join(texto_de(t, r, p) for _i, t, r, p, _f, _w in outs).strip()
         sim = similitud(borrador, final) if accion == "borrador" else 0.0
         conn.execute(
-            "UPDATE asistente_borradores SET estado='respondido', final_texto=%s, "
+            "UPDATE propietarios.asistente_borradores SET estado='respondido', final_texto=%s, "
             "final_at=%s, similitud=%s, primer_out_id=%s, ultimo_out_id=%s, "
             "actualizado_en=NOW() WHERE id=%s",
             (final, outs[-1][4], sim, outs[0][0], outs[-1][0], bid))
@@ -877,7 +877,7 @@ def _procesar_respuestas(conn):
                      else f"(No redactó borrador; le preguntó a Fabricio: {borrador})")
         try:
             cambio, costo = aprender(conn, tel, propuesta, final, excluir_id=bid)
-            conn.execute("UPDATE asistente_borradores SET costo_aprendizaje_usd=%s "
+            conn.execute("UPDATE propietarios.asistente_borradores SET costo_aprendizaje_usd=%s "
                          "WHERE id=%s", (costo, bid))
             conn.commit()
         except Exception:
@@ -923,10 +923,10 @@ def _procesar_manuales(conn, desde):
         "   AND m.fecha > %s "
         "   AND regexp_replace(m.telefono, '[^0-9]', '', 'g') <> %s "
         "   AND " + _NO_IGNORADO + " "
-        "   AND NOT EXISTS (SELECT 1 FROM asistente_borradores b "
+        "   AND NOT EXISTS (SELECT 1 FROM propietarios.asistente_borradores b "
         "        WHERE b.telefono = m.telefono AND b.primer_out_id IS NOT NULL "
         "          AND m.id BETWEEN b.primer_out_id AND b.ultimo_out_id) "
-        "   AND NOT EXISTS (SELECT 1 FROM asistente_borradores b "
+        "   AND NOT EXISTS (SELECT 1 FROM propietarios.asistente_borradores b "
         "        WHERE b.telefono = m.telefono "
         "          AND b.estado IN ('nuevo', 'enviado_operador', 'pendiente_ventana') "
         "          AND m.id > b.ultimo_in_id) "
@@ -954,7 +954,7 @@ def _procesar_manuales(conn, desde):
             "   AND left(tipo,6)='kapso_' AND direccion='IN' AND id < %s",
             (tel, primero)).fetchone()[0]
         bid = conn.execute(
-            "INSERT INTO asistente_borradores (telefono, ultimo_in_id, accion, estado, "
+            "INSERT INTO propietarios.asistente_borradores (telefono, ultimo_in_id, accion, estado, "
             " final_texto, final_at, primer_out_id, ultimo_out_id, modelo) "
             "VALUES (%s,%s,'manual','respondido',%s,%s,%s,%s,%s) RETURNING id",
             (tel, ultimo_in, final, seg[-1][5], seg[0][0], seg[-1][0], MODELO)
@@ -967,7 +967,7 @@ def _procesar_manuales(conn, desde):
             cambio, costo = aprender(
                 conn, tel, "(No hubo borrador: Fabricio respondió directo)", final,
                 excluir_id=bid)
-            conn.execute("UPDATE asistente_borradores SET costo_aprendizaje_usd=%s "
+            conn.execute("UPDATE propietarios.asistente_borradores SET costo_aprendizaje_usd=%s "
                          "WHERE id=%s", (costo, bid))
             conn.commit()
         except Exception:
@@ -1026,7 +1026,7 @@ def _leer_mensaje_operador(msg):
 def _fila(conn, bid):
     r = conn.execute(
         "SELECT id, telefono, ultimo_in_id, version, entrada, accion, borrador, estado "
-        "  FROM asistente_borradores WHERE id=%s", (bid,)).fetchone()
+        "  FROM propietarios.asistente_borradores WHERE id=%s", (bid,)).fetchone()
     if not r:
         return None
     return dict(zip(("id", "telefono", "ultimo_in_id", "version", "entrada",
@@ -1037,13 +1037,13 @@ def _objetivo(conn, ctx_id):
     """Borrador al que se refiere el operador: el citado o el más reciente."""
     if ctx_id:
         r = conn.execute(
-            "SELECT id FROM asistente_borradores WHERE operador_wamid=%s "
+            "SELECT id FROM propietarios.asistente_borradores WHERE operador_wamid=%s "
             "   OR operador_ctx_wamid=%s ORDER BY id DESC LIMIT 1",
             (ctx_id, ctx_id)).fetchone()
         if r:
             return _fila(conn, r[0])
     r = conn.execute(
-        "SELECT id FROM asistente_borradores WHERE estado='enviado_operador' "
+        "SELECT id FROM propietarios.asistente_borradores WHERE estado='enviado_operador' "
         "   AND creado_en > NOW() - INTERVAL '24 hours' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     return _fila(conn, r[0]) if r else None
@@ -1053,7 +1053,7 @@ def _regenerar(conn, fila, instruccion):
     if fila["estado"] == "respondido":
         _responder("Ya le respondiste a esa persona 🙂")
         return
-    conn.execute("UPDATE asistente_borradores SET estado='reemplazado', "
+    conn.execute("UPDATE propietarios.asistente_borradores SET estado='reemplazado', "
                  "actualizado_en=NOW() WHERE id=%s", (fila["id"],))
     conn.commit()
     previo = fila["borrador"]
@@ -1071,7 +1071,7 @@ def _responder(texto):
 
 def _enviar_pendientes(conn):
     ids = [r[0] for r in conn.execute(
-        "SELECT id FROM asistente_borradores WHERE estado='pendiente_ventana' "
+        "SELECT id FROM propietarios.asistente_borradores WHERE estado='pendiente_ventana' "
         "   AND creado_en > NOW() - INTERVAL '3 days' ORDER BY id").fetchall()]
     for bid in ids:
         _enviar_al_operador(conn, bid, ventana_abierta=True)
@@ -1081,12 +1081,12 @@ def _enviar_pendientes(conn):
 
 def _deshacer(conn):
     r = conn.execute(
-        "SELECT version, origen, cambio FROM asistente_guia WHERE NOT deshecha "
+        "SELECT version, origen, cambio FROM propietarios.asistente_guia WHERE NOT deshecha "
         " ORDER BY version DESC LIMIT 1").fetchone()
     if not r or r[1] == "inicial":
         _responder("No hay nada que deshacer 🙂")
         return
-    conn.execute("UPDATE asistente_guia SET deshecha=TRUE WHERE version=%s", (r[0],))
+    conn.execute("UPDATE propietarios.asistente_guia SET deshecha=TRUE WHERE version=%s", (r[0],))
     conn.commit()
     _responder(f"↩️ Listo, olvidé esto: {r[2]}")
 
@@ -1113,17 +1113,17 @@ def leer_comando_ignorar(texto):
 
 def _ignorar(conn, ignorar, tel):
     if ignorar:
-        conn.execute("INSERT INTO asistente_ignorados (telefono) VALUES (%s) "
+        conn.execute("INSERT INTO propietarios.asistente_ignorados (telefono) VALUES (%s) "
                      "ON CONFLICT (telefono) DO NOTHING", (tel,))
         conn.execute(
-            "UPDATE asistente_borradores SET estado='no_responder', actualizado_en=NOW() "
+            "UPDATE propietarios.asistente_borradores SET estado='no_responder', actualizado_en=NOW() "
             " WHERE right(regexp_replace(telefono, '[^0-9]', '', 'g'), 10) = right(%s, 10) "
             "   AND estado IN ('nuevo', 'enviado_operador', 'pendiente_ventana')", (tel,))
         conn.commit()
         _responder(f"🙈 Listo, ignoro a +{tel}: no te mando borradores y no aprendo "
                    "de esa conversación. Para revertirlo: *deja de ignorar* y el número.")
     else:
-        conn.execute("DELETE FROM asistente_ignorados "
+        conn.execute("DELETE FROM propietarios.asistente_ignorados "
                      " WHERE right(telefono, 10) = right(%s, 10)", (tel,))
         conn.commit()
         _responder(f"👀 Listo, vuelvo a tener en cuenta a +{tel}.")
@@ -1133,7 +1133,7 @@ def _resumen_costo(conn):
     r = conn.execute(
         "SELECT COUNT(*) FILTER (WHERE accion IN ('borrador','pregunta')), "
         "       COALESCE(SUM(costo_usd + costo_aprendizaje_usd), 0) "
-        "  FROM asistente_borradores "
+        "  FROM propietarios.asistente_borradores "
         " WHERE creado_en >= date_trunc('month', NOW() AT TIME ZONE 'America/Bogota') "
         "       AT TIME ZONE 'America/Bogota'").fetchone()
     _responder(f"💵 Este mes: {r[0]} borradores, ~US${float(r[1]):.2f} en Claude.")
@@ -1168,7 +1168,7 @@ def _procesar_mensaje_operador(msg):
                 return
             if partes[1] == "no":
                 if fila["estado"] in ("enviado_operador", "pendiente_ventana"):
-                    conn.execute("UPDATE asistente_borradores SET estado='no_responder', "
+                    conn.execute("UPDATE propietarios.asistente_borradores SET estado='no_responder', "
                                  "actualizado_en=NOW() WHERE id=%s", (fila["id"],))
                     conn.commit()
                 _responder("👍 Listo, este no lo respondo.")

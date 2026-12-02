@@ -49,8 +49,11 @@ def _preparar_db(url, datos):
     with psycopg.connect(url) as c:
         c.execute("CREATE TABLE IF NOT EXISTS contactos (telefono varchar(150))")
         c.execute(open(os.path.join(raiz, "app", "schema.sql"), encoding="utf-8").read())
+        from app import migraciones
+        migraciones.aplicar(c)
     with psycopg.connect(url) as c:
-        for t in ("mensajes", "asistente_borradores", "asistente_guia",
+        for t in ("mensajes", "propietarios.asistente_borradores",
+                  "propietarios.asistente_guia",
                   "inmuebles_visitante", "petra_contactos"):
             c.execute(f"DELETE FROM {t}")
         for cj in datos.get("conjuntos") or []:
