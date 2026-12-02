@@ -128,8 +128,8 @@ def _staging():
 
 def _activo():
     try:
-        from app.petra_panel import _flag
-        return _flag("asistente_borradores", default=False)
+        from app.panel.flags import flag
+        return flag("asistente_borradores", default=False)
     except Exception:
         log.exception("[asistente] no pude leer el flag")
         return False

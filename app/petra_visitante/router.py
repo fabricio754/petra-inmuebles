@@ -343,6 +343,11 @@ def _refrescar_conjuntos_cache(conn):
     _CONJUNTO_CACHE["ts"] = _time.time()
 
 
+# Pre-carga el caché de conjuntos cuando se prepara el pool de la DB, así
+# la primera query del bot es instantánea (en vez de ~100ms a DB Virginia).
+_db.registrar_hook_preparar(_refrescar_conjuntos_cache)
+
+
 def _conjunto_por_codigo(conn, codigo):
     now = _time.time()
     if now - _CONJUNTO_CACHE["ts"] > _CONJUNTO_CACHE["ttl"]:

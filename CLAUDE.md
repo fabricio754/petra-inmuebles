@@ -16,6 +16,8 @@
 
 **Consecuencia:** no se puede spinup un ambiente dev/staging desde cero sin aplicar migraciones manuales. Tampoco se puede testear schema.sql en CI.
 
+**Solo un servicio aplica `schema.sql`:** env `APLICAR_SCHEMA` (default `1`). El bot QR (`petra-inmuebles-prod`) lo aplica; panel y propietarios corren con `APLICAR_SCHEMA=0`. La aplicación toma un advisory lock (`pg_advisory_xact_lock`) para que dos instancias no la corran a la vez. Plan completo de separación: `docs/plan-separacion-repos.md`.
+
 **Si vas a modificar `schema.sql`:**
 - Usa `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`.
 - Los INSERTs dummy deben validar con `WHERE EXISTS (SELECT 1 FROM tabla_padre WHERE id = ...)` para tolerar eliminaciones.
