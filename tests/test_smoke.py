@@ -76,6 +76,30 @@ def test_petra_privacidad_renderiza():
     assert b"<html" in resp.data.lower() or b"<!doctype" in resp.data.lower()
 
 
+def test_enable_panel_cero_no_registra_panel():
+    """Con ENABLE_PANEL=0, app.server no debe exponer /panel/petra."""
+    import importlib
+    import sys
+    os.environ["ENABLE_PANEL"] = "0"
+    # Forzar re-import de app.server para que el flag tome efecto.
+    for mod in ("app.server", "app"):
+        if mod in sys.modules:
+            del sys.modules[mod]
+    try:
+        import app.server
+        importlib.reload(app.server)
+        client = app.server.app.test_client()
+        resp = client.get("/panel/petra/v2/activos")
+        assert resp.status_code == 404, (
+            f"Con ENABLE_PANEL=0 el panel sigue respondiendo ({resp.status_code})"
+        )
+    finally:
+        os.environ.pop("ENABLE_PANEL", None)
+        for mod in ("app.server", "app"):
+            if mod in sys.modules:
+                del sys.modules[mod]
+
+
 def test_panel_sin_token_rechaza():
     """GET /panel/petra/v2/activos sin token debe rechazar (no 500)."""
     from app.server import app
