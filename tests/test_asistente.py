@@ -201,9 +201,9 @@ def entorno(monkeypatch):
 
     with psycopg.connect(DB) as c:
         c.execute("DELETE FROM mensajes")
-        c.execute("DELETE FROM asistente_borradores")
-        c.execute("DELETE FROM asistente_guia")
-        c.execute("DELETE FROM asistente_ignorados")
+        c.execute("DELETE FROM propietarios.asistente_borradores")
+        c.execute("DELETE FROM propietarios.asistente_guia")
+        c.execute("DELETE FROM propietarios.asistente_ignorados")
         c.execute("DELETE FROM meta WHERE clave LIKE 'asistente_%'")
         # Activado hace 1 hora
         c.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_desde', %s)",
@@ -256,7 +256,7 @@ def test_flujo_borrador_aprendizaje_y_deshacer(entorno):
     A.tick()
 
     # Un borrador, enviado al operador: botones + texto del borrador.
-    filas = e.q("SELECT id, estado, accion, borrador, entrada FROM asistente_borradores")
+    filas = e.q("SELECT id, estado, accion, borrador, entrada FROM propietarios.asistente_borradores")
     assert len(filas) == 1
     bid, estado, accion, borrador, entrada = filas[0]
     assert estado == "enviado_operador" and accion == "borrador"
@@ -273,14 +273,14 @@ def test_flujo_borrador_aprendizaje_y_deshacer(entorno):
 
     # Un segundo tick no repite el borrador.
     A.tick()
-    assert len(e.q("SELECT id FROM asistente_borradores")) == 1
+    assert len(e.q("SELECT id FROM propietarios.asistente_borradores")) == 1
 
     # El operador pide "Más corto".
     e.respuestas.append({"accion": "borrador", "texto": "Del tablero del conjunto.",
                          "motivo": ""})
     A._procesar_mensaje_operador({"type": "interactive",
                                   "interactive": {"button_reply": {"id": f"asis:corto:{bid}"}}})
-    filas = e.q("SELECT id, estado, version FROM asistente_borradores ORDER BY id")
+    filas = e.q("SELECT id, estado, version FROM propietarios.asistente_borradores ORDER BY id")
     assert [f[1] for f in filas] == ["reemplazado", "enviado_operador"]
     assert filas[1][2] == 2
     assert "más corto" in e.llamadas[-1]["contenido"].lower()
@@ -297,16 +297,16 @@ def test_flujo_borrador_aprendizaje_y_deshacer(entorno):
                                           "texto_anterior": "",
                                           "texto_nuevo": "Mencionar a la representante."}]})
     A.tick()
-    est, final, sim = e.q("SELECT estado, final_texto, similitud FROM asistente_borradores "
+    est, final, sim = e.q("SELECT estado, final_texto, similitud FROM propietarios.asistente_borradores "
                           "WHERE id=%s", (bid2,))[0]
     assert est == "respondido" and "señora Diana" in final and float(sim) < 0.85
-    guias = e.q("SELECT version, origen, deshecha FROM asistente_guia ORDER BY version")
+    guias = e.q("SELECT version, origen, deshecha FROM propietarios.asistente_guia ORDER BY version")
     assert [g[1] for g in guias] == ["inicial", "aprendizaje"]
     assert "Aprendí algo" in e.kapso.enviados[-1][2]
 
     # "deshaz" vuelve a la guía inicial.
     A._procesar_mensaje_operador({"type": "text", "text": {"body": "deshaz"}})
-    guias = e.q("SELECT origen, deshecha FROM asistente_guia ORDER BY version")
+    guias = e.q("SELECT origen, deshecha FROM propietarios.asistente_guia ORDER BY version")
     assert guias == [("inicial", False), ("aprendizaje", True)]
     assert "olvidé" in e.kapso.enviados[-1][2]
 
@@ -335,7 +335,7 @@ def test_no_genera_si_ya_respondio_o_es_boton(entorno):
     A.tick()
     assert e.llamadas == []
     assert e.kapso.enviados == []
-    filas = e.q("SELECT telefono, estado, accion FROM asistente_borradores ORDER BY id")
+    filas = e.q("SELECT telefono, estado, accion FROM propietarios.asistente_borradores ORDER BY id")
     # El "Vale" de Fabricio queda registrado como respuesta manual, pero es
     # trivial: no se gasta una consulta de aprendizaje.
     assert filas == [("573004445566", "ignorado", "ignorar"),
@@ -351,7 +351,7 @@ def test_ventana_cerrada_espera_y_se_envia_al_reabrir(entorno, monkeypatch):
     e.respuestas.append({"accion": "pregunta", "texto": "¿Qué tarifa le digo?",
                          "motivo": "falta dato"})
     A.tick()
-    assert e.q("SELECT estado FROM asistente_borradores") == [("pendiente_ventana",)]
+    assert e.q("SELECT estado FROM propietarios.asistente_borradores") == [("pendiente_ventana",)]
     assert e.kapso.enviados == [("template", OP, "asistente_reabrir")]
     A.tick()  # no repite la plantilla
     assert len(e.kapso.enviados) == 1
@@ -359,7 +359,7 @@ def test_ventana_cerrada_espera_y_se_envia_al_reabrir(entorno, monkeypatch):
     # Toca el botón de la plantilla → llegan los pendientes.
     e.msg(OP, "IN", "kapso_button", "Ver borradores", 0)
     A._procesar_mensaje_operador({"type": "button", "button": {"text": "Ver borradores"}})
-    assert e.q("SELECT estado FROM asistente_borradores") == [("enviado_operador",)]
+    assert e.q("SELECT estado FROM propietarios.asistente_borradores") == [("enviado_operador",)]
     ultimo = e.kapso.enviados[-1]
     assert ultimo[0] == "buttons" and "¿Qué tarifa le digo?" in ultimo[2]
     assert [t for _i, t in ultimo[3]] == ["No responder"]
@@ -416,7 +416,7 @@ def test_ignorar_numero(entorno):
           origin="business_app")
 
     A._procesar_mensaje_operador({"type": "text", "text": {"body": "ignora 300 999 0000"}})
-    assert e.q("SELECT telefono FROM asistente_ignorados") == [(MARCELA,)]
+    assert e.q("SELECT telefono FROM propietarios.asistente_ignorados") == [(MARCELA,)]
     assert "ignoro a +573009990000" in e.kapso.enviados[-1][2]
 
     # Marcela escribe → sin borrador. Otro propietario escribe → borrador sin ejemplo de Marcela.
@@ -424,14 +424,14 @@ def test_ignorar_numero(entorno):
     e.msg(PROP, "IN", "kapso_text", "¿Qué es Petra?", 100)
     e.respuestas.append({"accion": "borrador", "texto": "Hola", "motivo": ""})
     A.tick()
-    assert e.q("SELECT telefono FROM asistente_borradores") == [(PROP,)]
+    assert e.q("SELECT telefono FROM propietarios.asistente_borradores") == [(PROP,)]
     ejemplos = e.llamadas[0]["system"][1]["text"]
     assert "Soy Fabricio de Petra" in ejemplos
     assert "atípica" not in ejemplos
 
     # Revertir.
     A._procesar_mensaje_operador({"type": "text", "text": {"body": "deja de ignorar 3009990000"}})
-    assert e.q("SELECT telefono FROM asistente_ignorados") == []
+    assert e.q("SELECT telefono FROM propietarios.asistente_ignorados") == []
     assert "vuelvo a tener en cuenta" in e.kapso.enviados[-1][2]
 
 
@@ -450,7 +450,7 @@ def test_aprende_de_respuesta_sin_borrador_y_con_historial(entorno):
     e.msg(PROP, "OUT", "kapso_text", "Perfecto, quedo atento", 700, origin="business_app")
     e.respuestas.append({"es_regla_general": False, "cambio": "", "operaciones": []})
     A.tick()
-    assert e.q("SELECT accion, estado FROM asistente_borradores ORDER BY id") == [
+    assert e.q("SELECT accion, estado FROM propietarios.asistente_borradores ORDER BY id") == [
         ("borrador", "respondido")]
 
     # Pregunta nueva y Fabricio responde en segundos: no hay borrador.
@@ -468,7 +468,7 @@ def test_aprende_de_respuesta_sin_borrador_y_con_historial(entorno):
                              "texto_nuevo": "Tenemos oficina en Chía."}]})
     A.tick()
     # No generó borrador (ya había respondido); aprendió del texto manual.
-    filas = e.q("SELECT accion, estado, final_texto FROM asistente_borradores ORDER BY id")
+    filas = e.q("SELECT accion, estado, final_texto FROM propietarios.asistente_borradores ORDER BY id")
     assert [f[:2] for f in filas] == [("borrador", "respondido"), ("manual", "respondido")]
     assert "oficina en Chía" in filas[1][2] and "6A-56" in filas[1][2]
     assert len(e.llamadas) == n_llamadas + 1
@@ -476,7 +476,7 @@ def test_aprende_de_respuesta_sin_borrador_y_con_historial(entorno):
     assert "No hubo borrador" in contenido
     assert "# Casos recientes" in contenido
     assert "Recuerde enviarme la matrícula" in contenido  # el caso anterior
-    cambio, texto = e.q("SELECT cambio, texto FROM asistente_guia "
+    cambio, texto = e.q("SELECT cambio, texto FROM propietarios.asistente_guia "
                         "ORDER BY version DESC LIMIT 1")[0]
     assert cambio == "Tenemos oficina en Chía"
     assert "- Tenemos oficina en Chía." in texto
