@@ -329,13 +329,14 @@ def _petra_pipeline_inmuebles_avanzar():
             # Candidatos paso 1 — bienvenida
             if tpl_bv and phone_bv and enviados < batch_max:
                 rows = conn.execute(
-                    "SELECT id, propietario_telefono, conjunto_id "
-                    "  FROM inmuebles_visitante "
-                    " WHERE activo = TRUE "
-                    "   AND propietario_telefono IS NOT NULL "
-                    "   AND propietario_telefono <> '' "
-                    "   AND bienvenida_at IS NULL "
-                    " ORDER BY creado_en DESC "
+                    "SELECT i.id, i.propietario_telefono, i.conjunto_id "
+                    "  FROM inmuebles_visitante i "
+                    "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                    " WHERE i.activo = TRUE "
+                    "   AND i.propietario_telefono IS NOT NULL "
+                    "   AND i.propietario_telefono <> '' "
+                    "   AND s.bienvenida_at IS NULL "
+                    " ORDER BY i.creado_en DESC "
                     " LIMIT %s", (batch_max - enviados,)
                 ).fetchall()
                 for inm_id, tel, conj in rows:
@@ -347,16 +348,17 @@ def _petra_pipeline_inmuebles_avanzar():
                     _dup = None
                     if conj and tel:
                         _dup = conn.execute(
-                            "SELECT id FROM inmuebles_visitante "
-                            " WHERE propietario_telefono = %s "
-                            "   AND conjunto_id = %s "
-                            "   AND id <> %s "
-                            "   AND bienvenida_at IS NOT NULL LIMIT 1",
+                            "SELECT i.id FROM inmuebles_visitante i "
+                            "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                            " WHERE i.propietario_telefono = %s "
+                            "   AND i.conjunto_id = %s "
+                            "   AND i.id <> %s "
+                            "   AND s.bienvenida_at IS NOT NULL LIMIT 1",
                             (tel, conj, inm_id)).fetchone()
                     if _dup:
                         conn.execute(
-                            "UPDATE inmuebles_visitante "
-                            "   SET bienvenida_at = NOW() WHERE id = %s",
+                            "UPDATE propietarios.seguimiento "
+                            "   SET bienvenida_at = NOW() WHERE inmueble_id = %s",
                             (inm_id,))
                         conn.commit()
                         enviados += 1
@@ -368,8 +370,8 @@ def _petra_pipeline_inmuebles_avanzar():
                                          phone_number_id_override=phone_bv)
                     if r.get("ok"):
                         conn.execute(
-                            "UPDATE inmuebles_visitante "
-                            "   SET bienvenida_at = NOW() WHERE id = %s",
+                            "UPDATE propietarios.seguimiento "
+                            "   SET bienvenida_at = NOW() WHERE inmueble_id = %s",
                             (inm_id,))
                         conn.commit()
                         enviados += 1
@@ -381,16 +383,17 @@ def _petra_pipeline_inmuebles_avanzar():
             # Candidatos paso 2 — oferta_servicio (datos confirmados >=Nd)
             if tpl_os and phone_os and enviados < batch_max:
                 rows = conn.execute(
-                    "SELECT id, propietario_telefono, conjunto_id "
-                    "  FROM inmuebles_visitante "
-                    " WHERE activo = TRUE "
-                    "   AND propietario_telefono IS NOT NULL "
-                    "   AND propietario_telefono <> '' "
-                    "   AND datos_confirmado_at IS NOT NULL "
-                    "   AND datos_confirmado_at <= NOW() - (%s || ' days')::interval "
-                    "   AND ofrecer_petra_at IS NULL "
-                    "   AND mandato_at IS NULL "
-                    " ORDER BY datos_confirmado_at ASC "
+                    "SELECT i.id, i.propietario_telefono, i.conjunto_id "
+                    "  FROM inmuebles_visitante i "
+                    "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                    " WHERE i.activo = TRUE "
+                    "   AND i.propietario_telefono IS NOT NULL "
+                    "   AND i.propietario_telefono <> '' "
+                    "   AND s.datos_confirmado_at IS NOT NULL "
+                    "   AND s.datos_confirmado_at <= NOW() - (%s || ' days')::interval "
+                    "   AND s.ofrecer_petra_at IS NULL "
+                    "   AND s.mandato_at IS NULL "
+                    " ORDER BY s.datos_confirmado_at ASC "
                     " LIMIT %s", (str(delay_dias), batch_max - enviados)
                 ).fetchall()
                 for inm_id, tel, conj in rows:
@@ -400,16 +403,17 @@ def _petra_pipeline_inmuebles_avanzar():
                     _dup = None
                     if conj and tel:
                         _dup = conn.execute(
-                            "SELECT id FROM inmuebles_visitante "
-                            " WHERE propietario_telefono = %s "
-                            "   AND conjunto_id = %s "
-                            "   AND id <> %s "
-                            "   AND ofrecer_petra_at IS NOT NULL LIMIT 1",
+                            "SELECT i.id FROM inmuebles_visitante i "
+                            "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                            " WHERE i.propietario_telefono = %s "
+                            "   AND i.conjunto_id = %s "
+                            "   AND i.id <> %s "
+                            "   AND s.ofrecer_petra_at IS NOT NULL LIMIT 1",
                             (tel, conj, inm_id)).fetchone()
                     if _dup:
                         conn.execute(
-                            "UPDATE inmuebles_visitante "
-                            "   SET ofrecer_petra_at = NOW() WHERE id = %s",
+                            "UPDATE propietarios.seguimiento "
+                            "   SET ofrecer_petra_at = NOW() WHERE inmueble_id = %s",
                             (inm_id,))
                         conn.commit()
                         enviados += 1
@@ -421,8 +425,8 @@ def _petra_pipeline_inmuebles_avanzar():
                                          phone_number_id_override=phone_os)
                     if r.get("ok"):
                         conn.execute(
-                            "UPDATE inmuebles_visitante "
-                            "   SET ofrecer_petra_at = NOW() WHERE id = %s",
+                            "UPDATE propietarios.seguimiento "
+                            "   SET ofrecer_petra_at = NOW() WHERE inmueble_id = %s",
                             (inm_id,))
                         conn.commit()
                         enviados += 1
@@ -434,16 +438,17 @@ def _petra_pipeline_inmuebles_avanzar():
             # Candidatos paso 3 — oferta_credito (ofrecer_petra >=Nd)
             if tpl_oc and phone_oc and enviados < batch_max:
                 rows = conn.execute(
-                    "SELECT id, propietario_telefono, conjunto_id "
-                    "  FROM inmuebles_visitante "
-                    " WHERE activo = TRUE "
-                    "   AND propietario_telefono IS NOT NULL "
-                    "   AND propietario_telefono <> '' "
-                    "   AND ofrecer_petra_at IS NOT NULL "
-                    "   AND ofrecer_petra_at <= NOW() - (%s || ' days')::interval "
-                    "   AND ofrecer_credito_at IS NULL "
-                    "   AND mandato_at IS NULL "
-                    " ORDER BY ofrecer_petra_at ASC "
+                    "SELECT i.id, i.propietario_telefono, i.conjunto_id "
+                    "  FROM inmuebles_visitante i "
+                    "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                    " WHERE i.activo = TRUE "
+                    "   AND i.propietario_telefono IS NOT NULL "
+                    "   AND i.propietario_telefono <> '' "
+                    "   AND s.ofrecer_petra_at IS NOT NULL "
+                    "   AND s.ofrecer_petra_at <= NOW() - (%s || ' days')::interval "
+                    "   AND s.ofrecer_credito_at IS NULL "
+                    "   AND s.mandato_at IS NULL "
+                    " ORDER BY s.ofrecer_petra_at ASC "
                     " LIMIT %s", (str(delay_dias), batch_max - enviados)
                 ).fetchall()
                 for inm_id, tel, conj in rows:
@@ -453,16 +458,17 @@ def _petra_pipeline_inmuebles_avanzar():
                     _dup = None
                     if conj and tel:
                         _dup = conn.execute(
-                            "SELECT id FROM inmuebles_visitante "
-                            " WHERE propietario_telefono = %s "
-                            "   AND conjunto_id = %s "
-                            "   AND id <> %s "
-                            "   AND ofrecer_credito_at IS NOT NULL LIMIT 1",
+                            "SELECT i.id FROM inmuebles_visitante i "
+                            "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                            " WHERE i.propietario_telefono = %s "
+                            "   AND i.conjunto_id = %s "
+                            "   AND i.id <> %s "
+                            "   AND s.ofrecer_credito_at IS NOT NULL LIMIT 1",
                             (tel, conj, inm_id)).fetchone()
                     if _dup:
                         conn.execute(
-                            "UPDATE inmuebles_visitante "
-                            "   SET ofrecer_credito_at = NOW() WHERE id = %s",
+                            "UPDATE propietarios.seguimiento "
+                            "   SET ofrecer_credito_at = NOW() WHERE inmueble_id = %s",
                             (inm_id,))
                         conn.commit()
                         enviados += 1
@@ -474,8 +480,8 @@ def _petra_pipeline_inmuebles_avanzar():
                                          phone_number_id_override=phone_oc)
                     if r.get("ok"):
                         conn.execute(
-                            "UPDATE inmuebles_visitante "
-                            "   SET ofrecer_credito_at = NOW() WHERE id = %s",
+                            "UPDATE propietarios.seguimiento "
+                            "   SET ofrecer_credito_at = NOW() WHERE inmueble_id = %s",
                             (inm_id,))
                         conn.commit()
                         enviados += 1
