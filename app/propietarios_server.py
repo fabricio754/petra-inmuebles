@@ -134,7 +134,7 @@ def webhook_kapso():
     return {"ok": True}, 200
 
 
-# Scheduler: solo 3 jobs del lado Kapso. No se llama scheduler.iniciar()
-# porque eso levantaría los ~20 crons del bot QR.
-from app import scheduler  # noqa: E402
-scheduler.iniciar_propietarios()
+# Scheduler: solo los 3 jobs del lado Kapso (app/scheduler_propietarios.py).
+# No importa app.scheduler, que tiene los ~20 crons del bot QR.
+from app import scheduler_propietarios  # noqa: E402
+scheduler_propietarios.iniciar()
