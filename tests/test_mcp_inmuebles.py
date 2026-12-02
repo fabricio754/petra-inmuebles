@@ -102,3 +102,13 @@ def test_editar_desactivar_y_ficha(cliente):
     if hay_media:  # en la DB vacía de CI schema.sql no llega a crearla
         f = _llamar(cliente, "ficha_inmueble", {"codigo_inmueble": cod})
         assert f["conjunto_codigo"] == "TESTMCP" and f["m2"] == 120 and f["media"] == []
+
+
+def test_get_devuelve_405_y_bearer_sin_importar_mayusculas(cliente):
+    r = cliente.get("/mcp", headers={"Authorization": "Bearer llave-test"})
+    assert r.status_code == 405
+    r = cliente.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                   "params": {"clientInfo": {"name": "test"}}},
+                     headers={"Authorization": "bearer llave-test"})
+    assert r.status_code == 200 and r.get_json()["result"]["serverInfo"]["name"] == "petra-mcp"
+    assert cliente.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401

@@ -9,6 +9,7 @@ Transport: Streamable HTTP (POST /mcp con JSON-RPC 2.0).
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
@@ -487,13 +488,20 @@ _ESTADOS_VALIDOS = {
 def _check_api_key():
     expected = (os.environ.get("PETRA_MCP_KEY") or "").strip()
     if not expected:
+        log.warning("[mcp] rechazado %s: PETRA_MCP_KEY no está configurada "
+                    "en este servicio", request.method)
         return False  # sin key → bloqueado (no se expone sin password)
     auth = (request.headers.get("Authorization") or "").strip()
-    if auth.startswith("Bearer "):
-        got = auth[7:].strip()
+    if auth[:7].lower() == "bearer ":
+        got, via = auth[7:].strip(), "header"
     else:
-        got = (request.args.get("key") or "").strip()
-    return got == expected
+        got, via = (request.args.get("key") or "").strip(), "url"
+    if not hmac.compare_digest(got.encode(), expected.encode()):
+        log.warning("[mcp] rechazado %s: llave %s (vía %s, largo %d)",
+                    request.method, "vacía" if not got else "incorrecta",
+                    via, len(got))
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1392,6 +1400,9 @@ def _dispatch(body):
     params = body.get("params") or {}
 
     if method == "initialize":
+        log.info("[mcp] initialize cliente=%s version=%s",
+                 (params.get("clientInfo") or {}).get("name"),
+                 params.get("protocolVersion"))
         return _rpc_result(req_id, {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
@@ -1432,8 +1443,10 @@ def mcp_endpoint():
         return jsonify({"error": "unauthorized"}), 401
 
     if request.method == "GET":
-        # Transport GET para SSE; respondemos vacío (no mantenemos session server-side).
-        return Response("", status=200, mimetype="text/event-stream")
+        # Streamable HTTP: si el server no ofrece stream SSE por GET, la spec
+        # pide 405. Un 200 vacío hace que algunos clientes den la conexión
+        # por caída.
+        return Response("", status=405, headers={"Allow": "POST, DELETE"})
 
     if request.method == "DELETE":
         # Termina sesión; no mantenemos state.
