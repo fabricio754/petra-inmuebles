@@ -117,18 +117,30 @@ sin OK, cada paso reversible solo. Bot principal (+573001278631 /
 **Procedimiento por grupo de tablas** (probado en Postgres: INSERT, UPDATE,
 DELETE, RETURNING y ON CONFLICT siguen funcionando a través de la vista):
 
-1. Sacar el DDL de esas tablas de `schema.sql` a una migración (no cambia
-   nada en prod: es idempotente). Necesario porque `schema.sql` hace
-   `ALTER TABLE`/`CREATE INDEX` que fallarían contra una vista.
+1. El DDL de esas tablas en `schema.sql` pasa a `petra_ddl()` (aplica el
+   `ALTER TABLE`/`CREATE INDEX` sobre la tabla real, esté donde esté).
+   Necesario porque Postgres no deja alterar ni indexar una vista. Para
+   el asistente se usó otra vía: sacar el DDL a una migración (002). Con
+   el panel no sirve, porque `schema.sql` siembra datos en esas tablas y
+   en una DB vacía corre antes que las migraciones.
 2. Migración que hace `CREATE SCHEMA <servicio>`, `ALTER TABLE ... SET
    SCHEMA <servicio>` y deja `CREATE VIEW public.<tabla>` → el código viejo
    sigue andando sin cambios.
-3. El código del servicio pasa a usar nombres calificados
-   (`<servicio>.<tabla>`); los demás servicios leen la vista.
-4. Se borran las vistas que ya nadie usa.
+3. El código del servicio dueño pasa a usar nombres calificados
+   (`<servicio>.<tabla>`).
+4. Si nadie más lee la tabla, se borra la vista. Si otros servicios la
+   leen (config del panel), la vista queda como su interfaz de lectura
+   hasta la Fase 2.
 
-Primer grupo: tablas del asistente (`asistente_borradores`, `asistente_guia`,
-`asistente_ignorados`) → schema `propietarios`.
+Red de seguridad: `schema.sql` y las migraciones corren en savepoints; si
+fallan, el servicio arranca igual y deja el error en logs.
+`tests/test_fronteras.py` prohíbe DDL directo sobre tablas de servicio.
+
+Grupo 1 (hecho, migraciones 002–004): asistente → schema `propietarios`.
+Grupo 2: config del panel (`petra_flags`, `campana_templates`,
+`waba_conectadas`, `petra_kapso_numeros`, `petra_contenidos`,
+`petra_media_estacion`, `template_slots`, `petra_disparadores`) → schema
+`panel`; los bots siguen leyendo por las vistas.
 
 Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
 (pisaría trabajo en paralelo de Fabricio y no aporta hasta la Fase 4, donde

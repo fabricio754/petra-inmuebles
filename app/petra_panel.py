@@ -4861,7 +4861,7 @@ def _seed_slots_si_vacio():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "ALTER TABLE template_slots "
+                f"ALTER TABLE {_db.tabla_real(conn, 'template_slots')} "
                 "  ADD COLUMN IF NOT EXISTS phone_number_id TEXT"
             )
             for slot, name in _SLOTS_DEFAULT.items():
