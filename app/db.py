@@ -213,6 +213,10 @@ def _preparar(pool):
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK_ID,))
         with open(SCHEMA_PATH, encoding="utf-8") as f:
             conn.execute(f.read())
+        # Cambios nuevos de schema: migraciones versionadas (mismo lock y
+        # misma transacción que schema.sql).
+        from app import migraciones
+        migraciones.aplicar(conn)
         _sembrar_propietarios_dummy_al_boot(conn)
         _corregir_precios_inmuebles_al_boot(conn)
         _desactivar_inmuebles_al_boot(conn)

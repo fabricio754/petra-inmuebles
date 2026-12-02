@@ -80,8 +80,9 @@ asignando cada cron de `scheduler.py` al servicio que lo corre.
   Meta/Google. Es un 4.º servicio en la DB, pero ya aislado: única tabla,
   nadie más la toca. En Fase 1 va a su propio schema `social` con su
   propio usuario de DB.
-- `one_shot_migrations`, `petra_staging_whitelist`: sin uso → borrar en
-  Fase 1.
+- `one_shot_migrations`: **sí se usa**, dentro de `schema.sql` (guards de
+  migraciones viejas). Se queda.
+- `petra_staging_whitelist`: sin uso → borrar en Fase 1.
 
 ### Lecturas cruzadas que se vuelven vistas publicadas
 
@@ -103,13 +104,13 @@ sin OK, cada paso reversible solo. Bot principal (+573001278631 /
 | # | Qué | Por qué |
 |---|---|---|
 | 0.1 | Solo QR aplica `schema.sql` (env `APLICAR_SCHEMA`) | Hoy los 3 lo corren a la vez al arrancar |
-| 0.2 | Migraciones versionadas: `migrations/<servicio>/NNN_*.sql` + tabla `schema_migrations`, aplicadas con **Pre-Deploy Command** de Render | Cambios de schema controlados, por servicio, antes de que arranque el código |
+| 0.2 | Migraciones versionadas: `app/migraciones/NNN_*.sql` + tabla `schema_migraciones`. Las aplica solo el bot QR al arrancar, con el mismo advisory lock que `schema.sql` (no requiere Pre-Deploy en Render). CI las corre después de `schema.sql` | Cambios de schema controlados y versionados |
 | 0.3 | `asistente.py` usa `app.panel.flags` (no `petra_panel._flag`) | Propietarios deja de cargar el panel entero |
 | 0.4 | `db.py` sin import de `petra_visitante` (hook) | La capa DB no depende de un bot |
 | 0.5 | Partir `scheduler.py` en `scheduler_qr.py` + `scheduler_propietarios.py` | Cada servicio con sus crons |
 | 0.6 | Carpetas `app/qr/`, `app/propietarios/`, `app/panel/`, `app/comun/` (re-exports en ubicación vieja) | Fronteras visibles |
 | 0.7 | `import-linter` en CI: cada servicio solo importa su carpeta + `app/comun` | Que nadie vuelva a enredar |
-| 0.8 | Límite de conexiones por servicio en el pool | DB de 256 MB compartida por 3–4 servicios |
+| 0.8 | ~~Límite de conexiones por servicio~~ No hace falta por ahora: pgbouncer multiplexa (22/103 conexiones el 2026-12-02). Revisar si crece | — |
 
 ### Fase 1 — Cada servicio dueño de sus datos (riesgo medio, ~6 PRs)
 
@@ -124,7 +125,7 @@ sin OK, cada paso reversible solo. Bot principal (+573001278631 /
 3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
 4. Schema `social` para `soy_petra_social_tokens` + usuario propio para
    `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).
-5. Borrar `one_shot_migrations` y `petra_staging_whitelist`.
+5. Borrar `petra_staging_whitelist`.
 
 ### Fase 2 — APIs internas y eventos (riesgo medio-alto, ~8 PRs)
 
