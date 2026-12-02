@@ -389,7 +389,7 @@ def panel_home():
             "contenidos": _rows(conn,
                 """SELECT id, tipo, orden, titulo, url, texto, duracion_seg,
                           descripcion, activo, created_at, updated_at
-                   FROM petra_contenidos
+                   FROM panel.petra_contenidos
                    ORDER BY tipo ASC, orden ASC, created_at ASC"""),
             "autorizaciones": _rows(conn,
                 """SELECT a.id, a.conjunto_nombre, a.estado, a.kit_enviado_at,
@@ -460,7 +460,7 @@ def panel_home():
         with _db._conexion_directa(timeout=10) as conn:
             rows = conn.execute(
                 "SELECT id, estado_key, clave_texto, titulo, url, activo, created_at "
-                "FROM petra_media_estacion ORDER BY estado_key, orden, id"
+                "FROM panel.petra_media_estacion ORDER BY estado_key, orden, id"
             ).fetchall()
         for r in rows:
             item = {
@@ -632,7 +632,7 @@ def panel_home():
         contexto["faqs"] = _rows(conn,
             """SELECT id, tipo, titulo, texto, descripcion, activo,
                       created_at, updated_at
-               FROM petra_contenidos
+               FROM panel.petra_contenidos
                WHERE tipo IN ('faq', 'otro')
                  AND texto IS NOT NULL
                  AND LENGTH(TRIM(texto)) > 0
@@ -864,7 +864,7 @@ def contenido_crear():
         return _contenido_redirect(token)
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            """INSERT INTO petra_contenidos
+            """INSERT INTO panel.petra_contenidos
                (tipo, orden, titulo, url, texto, duracion_seg, descripcion)
                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
             (tipo, orden, titulo, url, texto, duracion, descripcion),
@@ -888,7 +888,7 @@ def contenido_toggle(cid):
     token = request.form.get("token", "")
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "UPDATE petra_contenidos SET activo = NOT activo, updated_at=NOW() WHERE id=%s",
+            "UPDATE panel.petra_contenidos SET activo = NOT activo, updated_at=NOW() WHERE id=%s",
             (cid,),
         )
     return _contenido_redirect(token, "contenido_toggled")
@@ -899,7 +899,7 @@ def contenido_eliminar(cid):
     _check_token()
     token = request.form.get("token", "")
     with _db._conexion_directa(timeout=10) as conn:
-        conn.execute("DELETE FROM petra_contenidos WHERE id=%s", (cid,))
+        conn.execute("DELETE FROM panel.petra_contenidos WHERE id=%s", (cid,))
     return _contenido_redirect(token, "contenido_eliminado")
 
 
@@ -1176,7 +1176,7 @@ def _cargar_ficha_agente(conn, cid):
     progreso = _rows(conn,
         "SELECT p.contenido_id, p.visto_at, ct.titulo, ct.tipo AS tipo_contenido "
         "FROM petra_capacitacion_progreso p "
-        "LEFT JOIN petra_contenidos ct ON ct.id = p.contenido_id "
+        "LEFT JOIN panel.petra_contenidos ct ON ct.id = p.contenido_id "
         "WHERE p.contacto_id = %s ORDER BY p.visto_at ASC", (cid,))
     videos_vistos = len([p for p in progreso if (p.get("tipo_contenido") or "").startswith("capacitacion")])
 
@@ -1734,7 +1734,7 @@ def faq_crear():
         abort(400, "titulo y texto son obligatorios")
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "INSERT INTO petra_contenidos "
+            "INSERT INTO panel.petra_contenidos "
             "(tipo, titulo, texto, descripcion, activo) "
             "VALUES ('faq', %s, %s, %s, TRUE)",
             (titulo, texto, descripcion),
@@ -1754,7 +1754,7 @@ def faq_editar(fid):
         abort(400)
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "UPDATE petra_contenidos "
+            "UPDATE panel.petra_contenidos "
             "SET titulo=%s, texto=%s, descripcion=%s, updated_at=NOW() "
             "WHERE id=%s AND tipo IN ('faq','otro')",
             (titulo, texto, descripcion, fid),
@@ -1769,7 +1769,7 @@ def faq_toggle(fid):
     token = request.form.get("token", "")
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "UPDATE petra_contenidos SET activo = NOT activo, updated_at=NOW() "
+            "UPDATE panel.petra_contenidos SET activo = NOT activo, updated_at=NOW() "
             "WHERE id=%s AND tipo IN ('faq','otro')", (fid,),
         )
     return _faq_redirect(token, "faq_toggled")
@@ -1782,7 +1782,7 @@ def faq_eliminar(fid):
     token = request.form.get("token", "")
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "DELETE FROM petra_contenidos "
+            "DELETE FROM panel.petra_contenidos "
             "WHERE id=%s AND tipo IN ('faq','otro')", (fid,),
         )
     return _faq_redirect(token, "faq_eliminada")
@@ -1841,7 +1841,7 @@ def kit_marcar_enviado(cid):
             pass
         # Video "cómo usar QR" si está cargado
         vid_row = conn.execute(
-            "SELECT titulo, url FROM petra_contenidos "
+            "SELECT titulo, url FROM panel.petra_contenidos "
             "WHERE tipo='video_como_usar_qr' AND activo=TRUE "
             "ORDER BY orden LIMIT 1"
         ).fetchone()
@@ -2237,17 +2237,17 @@ def media_estacion_crear():
         # orden incremental: por clave_texto si está, sino por estación
         if clave_texto:
             row = conn.execute(
-                "SELECT COALESCE(MAX(orden), 0) + 1 FROM petra_media_estacion "
+                "SELECT COALESCE(MAX(orden), 0) + 1 FROM panel.petra_media_estacion "
                 "WHERE clave_texto=%s", (clave_texto,),
             ).fetchone()
         else:
             row = conn.execute(
-                "SELECT COALESCE(MAX(orden), 0) + 1 FROM petra_media_estacion "
+                "SELECT COALESCE(MAX(orden), 0) + 1 FROM panel.petra_media_estacion "
                 "WHERE estado_key=%s AND clave_texto IS NULL", (estado_key,),
             ).fetchone()
         orden = row[0] if row else 1
         conn.execute(
-            "INSERT INTO petra_media_estacion "
+            "INSERT INTO panel.petra_media_estacion "
             "(estado_key, clave_texto, orden, titulo, url, activo) "
             "VALUES (%s, %s, %s, %s, %s, TRUE)",
             (estado_key, clave_texto, orden, titulo, url_final),
@@ -2265,7 +2265,7 @@ def media_estacion_eliminar(mid):
     token = request.form.get("token", "")
     estado_key = (request.form.get("estado_key") or "").strip()
     with _db._conexion_directa(timeout=10) as conn:
-        conn.execute("DELETE FROM petra_media_estacion WHERE id=%s", (mid,))
+        conn.execute("DELETE FROM panel.petra_media_estacion WHERE id=%s", (mid,))
     return redirect(url_for(
         "petra_panel.panel_home", tab="simulador", token=token,
         preset=estado_key, flash="media_eliminada",
@@ -3968,7 +3968,7 @@ def _seed_templates_nuevos():
                 tipo = t.get("tipo") or ("botones" if t.get("botones")
                                          else ("multimedia" if t.get("header") else "texto"))
                 res = conn.execute(
-                    "INSERT INTO campana_templates "
+                    "INSERT INTO panel.campana_templates "
                     "  (name, display, idioma, categoria, tipo, body, variables, "
                     "   header, botones, catalogo, footer, recomendacion, "
                     "   autor, status) "
@@ -4015,14 +4015,14 @@ def _seed_templates_si_vacio():
     _seed_templates_nuevos()
     try:
         with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute("SELECT COUNT(*) FROM campana_templates").fetchone()
+            row = conn.execute("SELECT COUNT(*) FROM panel.campana_templates").fetchone()
             count = (row[0] if row else 0) or 0
             if count > 0:
                 return
             # Insertar los defaults
             for t in PETRA_TEMPLATES:
                 conn.execute(
-                    "INSERT INTO campana_templates "
+                    "INSERT INTO panel.campana_templates "
                     "  (name, display, idioma, categoria, tipo, body, variables, "
                     "   header, botones, catalogo, recomendacion, autor, status) "
                     "VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,%s,%s,%s) "
@@ -4059,7 +4059,7 @@ def _templates_para_campanas():
                 "SELECT id, name, display, idioma, categoria, tipo, status, "
                 "       body, variables, header, botones, catalogo, "
                 "       recomendacion, autor "
-                "  FROM campana_templates "
+                "  FROM panel.campana_templates "
                 " WHERE status IN ('draft','aprobado') "
                 " ORDER BY "
                 "   CASE status WHEN 'aprobado' THEN 0 ELSE 1 END, "
@@ -4192,7 +4192,7 @@ def _tmpl_by_name(name):
                 "SELECT id, name, display, idioma, categoria, tipo, status, "
                 "       body, variables, header, botones, catalogo, "
                 "       footer, recomendacion "
-                "  FROM campana_templates WHERE name = %s LIMIT 1",
+                "  FROM panel.campana_templates WHERE name = %s LIMIT 1",
                 (name,))
             if not rows:
                 return None
@@ -4470,7 +4470,7 @@ def _autoregistrar_numero_kapso():
     try:
         with _db._conexion_directa(timeout=5) as conn:
             exists = conn.execute(
-                "SELECT 1 FROM waba_conectadas WHERE phone_number_id = %s",
+                "SELECT 1 FROM panel.waba_conectadas WHERE phone_number_id = %s",
                 (kapso_phone_id,),
             ).fetchone()
             if exists:
@@ -4480,7 +4480,7 @@ def _autoregistrar_numero_kapso():
             phone_e164 = (os.environ.get("KAPSO_PHONE_E164") or "").strip() or "+573001301331"
             display_name = (os.environ.get("KAPSO_DISPLAY_NAME") or "").strip() or "Petra"
             conn.execute(
-                "INSERT INTO waba_conectadas "
+                "INSERT INTO panel.waba_conectadas "
                 "(phone_number_id, waba_id, phone_e164, display_name, "
                 " access_token, propietario, activo, es_coexistencia, "
                 " provider, nota) "
@@ -4511,7 +4511,7 @@ def panel_v2_numeros():
                 "SELECT id, phone_number_id, waba_id, phone_e164, display_name, "
                 "       propietario, activo, es_coexistencia, conectado_en, "
                 "       ultima_verificacion_at, nota, provider "
-                "  FROM waba_conectadas "
+                "  FROM panel.waba_conectadas "
                 " ORDER BY conectado_en DESC")
     except Exception:
         import logging as _lg
@@ -4673,7 +4673,7 @@ def panel_v2_numeros_callback():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "INSERT INTO waba_conectadas "
+                "INSERT INTO panel.waba_conectadas "
                 "  (phone_number_id, waba_id, phone_e164, display_name, "
                 "   access_token, propietario, es_coexistencia) "
                 "VALUES (%s,%s,%s,%s,%s,%s,%s) "
@@ -4709,7 +4709,7 @@ def panel_v2_numeros_renombrar(nid):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "UPDATE waba_conectadas SET display_name = %s WHERE id = %s",
+                "UPDATE panel.waba_conectadas SET display_name = %s WHERE id = %s",
                 (nuevo, nid))
             return jsonify({"ok": True})
     except Exception:
@@ -4725,7 +4725,7 @@ def panel_v2_numeros_eliminar(nid):
     from flask import jsonify
     try:
         with _db._conexion_directa(timeout=10) as conn:
-            conn.execute("DELETE FROM waba_conectadas WHERE id = %s", (nid,))
+            conn.execute("DELETE FROM panel.waba_conectadas WHERE id = %s", (nid,))
             return jsonify({"ok": True})
     except Exception:
         import logging as _lg
@@ -4792,7 +4792,7 @@ def panel_v2_numeros_kapso_sincronizar():
                                 "Número Kapso")
                 # ¿Ya existe?
                 existe = conn.execute(
-                    "SELECT id FROM waba_conectadas WHERE phone_number_id = %s",
+                    "SELECT id FROM panel.waba_conectadas WHERE phone_number_id = %s",
                     (pnid,),
                 ).fetchone()
                 if existe:
@@ -4800,7 +4800,7 @@ def panel_v2_numeros_kapso_sincronizar():
                     continue
                 try:
                     conn.execute(
-                        "INSERT INTO waba_conectadas "
+                        "INSERT INTO panel.waba_conectadas "
                         "(phone_number_id, waba_id, phone_e164, display_name, "
                         " access_token, propietario, activo, es_coexistencia, "
                         " provider, nota) "
@@ -4866,7 +4866,7 @@ def _seed_slots_si_vacio():
             )
             for slot, name in _SLOTS_DEFAULT.items():
                 conn.execute(
-                    "INSERT INTO template_slots (slot, template_name, actualizado_por) "
+                    "INSERT INTO panel.template_slots (slot, template_name, actualizado_por) "
                     "VALUES (%s, %s, %s) ON CONFLICT (slot) DO NOTHING",
                     (slot, name, "petra"),
                 )
@@ -4883,7 +4883,7 @@ def _seed_slots_si_vacio():
                 ).fetchone()
                 if not flag:
                     conn.execute(
-                        "UPDATE template_slots SET phone_number_id = %s "
+                        "UPDATE panel.template_slots SET phone_number_id = %s "
                         " WHERE phone_number_id IS NULL "
                         "   AND slot <> 'confirmar_datos'",
                         (default_phone,),
@@ -4903,7 +4903,7 @@ def _leer_slots():
     out = dict(_SLOTS_DEFAULT)  # fallback si la DB falla
     try:
         with _db._conexion_directa(timeout=10) as conn:
-            cur = conn.execute("SELECT slot, template_name FROM template_slots")
+            cur = conn.execute("SELECT slot, template_name FROM panel.template_slots")
             for slot, name in cur.fetchall():
                 out[slot] = name
     except Exception:
@@ -4920,7 +4920,7 @@ def _leer_slots_full():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             cur = conn.execute(
-                "SELECT slot, template_name, phone_number_id FROM template_slots"
+                "SELECT slot, template_name, phone_number_id FROM panel.template_slots"
             )
             for slot, name, phone_id in cur.fetchall():
                 out[slot] = {
@@ -4962,7 +4962,7 @@ def panel_v2_templates():
                 "       body, variables, header, botones, catalogo, "
                 "       footer, recomendacion, rechazo_motivo, autor, "
                 "       creado_en, actualizado_en "
-                "  FROM campana_templates "
+                "  FROM panel.campana_templates "
                 " ORDER BY actualizado_en DESC")
     except Exception:
         import logging as _lg
@@ -5031,7 +5031,7 @@ def _sync_status_templates_desde_meta():
             cambios = 0
             if meta_by_name:
                 rows = _rows(conn,
-                    "SELECT name, status FROM campana_templates "
+                    "SELECT name, status FROM panel.campana_templates "
                     " WHERE name = ANY(%s)",
                     (list(meta_by_name.keys()),))
                 for r in rows:
@@ -5040,7 +5040,7 @@ def _sync_status_templates_desde_meta():
                     st_meta = mapping.get(meta_by_name.get(nm, ""))
                     if st_meta and st_local != st_meta:
                         conn.execute(
-                            "UPDATE campana_templates "
+                            "UPDATE panel.campana_templates "
                             "   SET status = %s, actualizado_en = NOW() "
                             " WHERE name = %s AND status IS DISTINCT FROM %s",
                             (st_meta, nm, st_meta),
@@ -5054,7 +5054,7 @@ def _sync_status_templates_desde_meta():
             #    todo a draft por un error temporal de la API).
             nombres_en_meta = list(meta_by_name.keys()) or [""]
             r2 = conn.execute(
-                "UPDATE campana_templates "
+                "UPDATE panel.campana_templates "
                 "   SET status = 'draft', actualizado_en = NOW() "
                 " WHERE status IN ('aprobado','pendiente','rechazado') "
                 "   AND NOT (name = ANY(%s))",
@@ -5101,7 +5101,7 @@ def panel_v2_activados_set(slot):
             # Aceptamos cualquier nombre: puede ser un template aprobado en Meta
             # aunque no tenga borrador local. El runner valida al disparar.
             conn.execute(
-                "INSERT INTO template_slots (slot, template_name, actualizado_por) "
+                "INSERT INTO panel.template_slots (slot, template_name, actualizado_por) "
                 "VALUES (%s, %s, %s) "
                 "ON CONFLICT (slot) DO UPDATE SET "
                 "   template_name = EXCLUDED.template_name, "
@@ -5185,7 +5185,7 @@ def panel_v2_activados_set_telefono(slot):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "INSERT INTO template_slots "
+                "INSERT INTO panel.template_slots "
                 "  (slot, template_name, phone_number_id, actualizado_por) "
                 "VALUES (%s, %s, %s, %s) "
                 "ON CONFLICT (slot) DO UPDATE SET "
@@ -5277,7 +5277,7 @@ def panel_v2_templates_crear():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                "INSERT INTO campana_templates "
+                "INSERT INTO panel.campana_templates "
                 "  (name, display, idioma, categoria, tipo, body, variables, "
                 "   header, botones, catalogo, footer, recomendacion, autor) "
                 "VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb,"
@@ -5591,7 +5591,7 @@ def panel_v2_templates_json(tid):
                 "       body, variables, header, botones, catalogo, "
                 "       recomendacion, rechazo_motivo, autor, "
                 "       creado_en, actualizado_en, footer "
-                "  FROM campana_templates "
+                "  FROM panel.campana_templates "
                 " WHERE id = %s",
                 (tid,))
             if not rows:
@@ -5935,7 +5935,7 @@ def panel_v2_templates_aprobar(tid):
             rows = _rows(conn,
                 "SELECT id, name, display, idioma, categoria, tipo, status, "
                 "       body, variables, header, botones, catalogo "
-                "  FROM campana_templates WHERE id = %s",
+                "  FROM panel.campana_templates WHERE id = %s",
                 (tid,))
             if not rows:
                 return jsonify({"error": "no_encontrado"}), 404
@@ -6106,7 +6106,7 @@ def panel_v2_templates_aprobar(tid):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             conn.execute(
-                "UPDATE campana_templates "
+                "UPDATE panel.campana_templates "
                 "   SET status = %s, "
                 "       actualizado_en = NOW() "
                 " WHERE id = %s",
@@ -6173,7 +6173,7 @@ def panel_v2_templates_actualizar(tid):
         with _db._conexion_directa(timeout=10) as conn:
             # Si estaba aprobado, bajarlo a draft (contenido cambió).
             row = conn.execute(
-                "SELECT status FROM campana_templates WHERE id = %s", (tid,),
+                "SELECT status FROM panel.campana_templates WHERE id = %s", (tid,),
             ).fetchone()
             if not row:
                 return jsonify({"error": "no encontrado"}), 404
@@ -6197,7 +6197,7 @@ def panel_v2_templates_actualizar(tid):
             params.append(tid)
 
             conn.execute(
-                f"UPDATE campana_templates SET {', '.join(set_clauses)} WHERE id = %s",
+                f"UPDATE panel.campana_templates SET {', '.join(set_clauses)} WHERE id = %s",
                 tuple(params),
             )
             conn.commit()
@@ -6218,13 +6218,13 @@ def panel_v2_templates_eliminar(tid):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                "SELECT status, name FROM campana_templates WHERE id = %s",
+                "SELECT status, name FROM panel.campana_templates WHERE id = %s",
                 (tid,),
             ).fetchone()
             if not row:
                 return jsonify({"error": "no encontrado"}), 404
             name = row[1]
-            conn.execute("DELETE FROM campana_templates WHERE id = %s", (tid,))
+            conn.execute("DELETE FROM panel.campana_templates WHERE id = %s", (tid,))
             # Blacklist para evitar re-seed
             if name:
                 bl = _templates_borrados_por_usuario(conn)
@@ -7152,7 +7152,7 @@ def _pipeline_tpl_get(slot):
         try:
             with _db._conexion_directa(timeout=5) as conn:
                 row = conn.execute(
-                    "SELECT template_name FROM template_slots WHERE slot = %s",
+                    "SELECT template_name FROM panel.template_slots WHERE slot = %s",
                     (activados_slot,)).fetchone()
                 if row and row[0]:
                     return row[0].strip()
@@ -7918,7 +7918,7 @@ def panel_v2_faq():
         faqs = _rows(conn,
             "SELECT id, tipo, titulo, texto, descripcion, activo, "
             "       created_at, updated_at "
-            "  FROM petra_contenidos"
+            "  FROM panel.petra_contenidos"
             + where_sql +
             " ORDER BY activo DESC, updated_at DESC NULLS LAST, created_at DESC",
             tuple(params))
@@ -7927,7 +7927,7 @@ def panel_v2_faq():
             "  COUNT(*)                            AS total, "
             "  COUNT(*) FILTER (WHERE activo)      AS activos, "
             "  COUNT(*) FILTER (WHERE NOT activo)  AS inactivos "
-            "FROM petra_contenidos "
+            "FROM panel.petra_contenidos "
             "WHERE tipo IN ('faq','otro') "
             "  AND texto IS NOT NULL "
             "  AND LENGTH(TRIM(texto)) > 0")
@@ -7952,7 +7952,7 @@ def panel_v2_automatizaciones():
     with _db._conexion_directa(timeout=5) as conn:
         flags = _rows(conn,
             "SELECT nombre, activo, categoria, descripcion, updated_at "
-            "  FROM petra_flags "
+            "  FROM panel.petra_flags "
             " ORDER BY categoria, nombre")
     # Agrupar por categoría
     grupos_flags = {}
@@ -8383,7 +8383,7 @@ def panel_v2_contenidos():
         contenidos = _rows(conn,
             "SELECT id, tipo, orden, titulo, url, texto, duracion_seg, "
             "       descripcion, activo, created_at, updated_at "
-            "  FROM petra_contenidos "
+            "  FROM panel.petra_contenidos "
             " WHERE tipo <> 'faq' "
             " ORDER BY tipo, orden, created_at DESC")
     # Agrupar por tipo
@@ -9533,7 +9533,7 @@ def visitante_disparadores_vista():
             rows = _rows(conn,
                 "SELECT id, pausado, hora, minuto, dia_semana, "
                 "       delay_minutos, updated_at "
-                "  FROM petra_disparadores")
+                "  FROM panel.petra_disparadores")
         except Exception:
             rows = []
     estado_map = {r["id"]: r for r in rows}
@@ -9586,7 +9586,7 @@ def visitante_disparadores_toggle(disp_id):
     pausado = request.form.get("pausado") == "1"
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "INSERT INTO petra_disparadores (id, nombre, descripcion, pausado) "
+            "INSERT INTO panel.petra_disparadores (id, nombre, descripcion, pausado) "
             "VALUES (%s, %s, %s, %s) "
             "ON CONFLICT (id) DO UPDATE "
             "SET pausado = EXCLUDED.pausado, updated_at = NOW()",
@@ -9621,7 +9621,7 @@ def visitante_disparadores_horario(disp_id):
         dow = None
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "INSERT INTO petra_disparadores (id, nombre, descripcion, "
+            "INSERT INTO panel.petra_disparadores (id, nombre, descripcion, "
             "  hora, minuto, dia_semana) "
             "VALUES (%s, %s, %s, %s, %s, %s) "
             "ON CONFLICT (id) DO UPDATE "
@@ -9681,7 +9681,7 @@ def visitante_disparadores_delay(disp_id):
         minutos = 15
     with _db._conexion_directa(timeout=10) as conn:
         conn.execute(
-            "INSERT INTO petra_disparadores (id, nombre, descripcion, "
+            "INSERT INTO panel.petra_disparadores (id, nombre, descripcion, "
             "  tipo, delay_minutos) "
             "VALUES (%s, %s, %s, 'delay', %s) "
             "ON CONFLICT (id) DO UPDATE "
@@ -9804,7 +9804,7 @@ def _texto_confirmar_datos(inm):
     try:
         with _db._conexion_directa(timeout=5) as conn:
             row = conn.execute(
-                "SELECT template_name FROM template_slots "
+                "SELECT template_name FROM panel.template_slots "
                 "WHERE slot = 'confirmar_datos'"
             ).fetchone()
             if row and row[0]:
@@ -9816,7 +9816,7 @@ def _texto_confirmar_datos(inm):
     try:
         with _db._conexion_directa(timeout=5) as conn:
             rows = _rows(conn,
-                "SELECT body, variables FROM campana_templates "
+                "SELECT body, variables FROM panel.campana_templates "
                 "WHERE name = %s LIMIT 1",
                 (tmpl_name,))
             if rows and rows[0].get("body"):
@@ -10627,7 +10627,7 @@ def flags_dashboard():
     with _db._conexion_directa(timeout=5) as conn:
         rows = _rows(conn,
             "SELECT nombre, activo, categoria, descripcion, updated_at "
-            "FROM petra_flags ORDER BY categoria, nombre")
+            "FROM panel.petra_flags ORDER BY categoria, nombre")
     # Agrupar por categoría
     grupos = {}
     for f in rows:
@@ -10648,14 +10648,14 @@ def flags_toggle(nombre):
                                 token=token, flash="pin_malo"))
     with _db._conexion_directa(timeout=5) as conn:
         row = conn.execute(
-            "SELECT activo FROM petra_flags WHERE nombre=%s", (nombre,)
+            "SELECT activo FROM panel.petra_flags WHERE nombre=%s", (nombre,)
         ).fetchone()
         if not row:
             return redirect(url_for("petra_panel.flags_dashboard",
                                     token=token, flash="no_existe"))
         nuevo = not bool(row[0])
         conn.execute(
-            "UPDATE petra_flags SET activo=%s, updated_at=NOW() "
+            "UPDATE panel.petra_flags SET activo=%s, updated_at=NOW() "
             "WHERE nombre=%s", (nuevo, nombre))
     _flags_cache_bust()
     ref = (request.headers.get("Referer") or "")
@@ -11030,7 +11030,7 @@ def _kapso_sync_numeros_con_db():
             wabas.add(w)
     try:
         with _db._conexion_directa() as conn, conn.cursor() as cur:
-            cur.execute("SELECT DISTINCT waba_id FROM petra_kapso_numeros "
+            cur.execute("SELECT DISTINCT waba_id FROM panel.petra_kapso_numeros "
                         "WHERE waba_id IS NOT NULL")
             for (w,) in cur.fetchall():
                 if w:
@@ -11070,7 +11070,7 @@ def _kapso_sync_numeros_con_db():
             # Upsert de lo que vimos
             for pid, info in vistos.items():
                 cur.execute("""
-                    INSERT INTO petra_kapso_numeros (phone_id, waba_id, e164, label)
+                    INSERT INTO panel.petra_kapso_numeros (phone_id, waba_id, e164, label)
                     VALUES (%s, %s, %s, %s)
                     ON CONFLICT (phone_id) DO UPDATE
                       SET waba_id = EXCLUDED.waba_id,
@@ -11078,23 +11078,23 @@ def _kapso_sync_numeros_con_db():
                           label   = COALESCE(EXCLUDED.label, petra_kapso_numeros.label)
                 """, (pid, info["waba_id"], info["e164"], info["label"]))
             # Borrar los que Kapso ya no reporta
-            cur.execute("SELECT id, phone_id FROM petra_kapso_numeros")
+            cur.execute("SELECT id, phone_id FROM panel.petra_kapso_numeros")
             for row_id, pid in cur.fetchall():
                 if pid not in vistos:
                     cur.execute(
-                        "DELETE FROM petra_kapso_numeros WHERE id = %s",
+                        "DELETE FROM panel.petra_kapso_numeros WHERE id = %s",
                         (row_id,))
             # Si queda exactamente uno y nadie activo, actívalo
             cur.execute(
-                "SELECT COUNT(*) FROM petra_kapso_numeros WHERE activo")
+                "SELECT COUNT(*) FROM panel.petra_kapso_numeros WHERE activo")
             activos = cur.fetchone()[0] or 0
             if activos == 0:
                 cur.execute(
-                    "SELECT COUNT(*), MIN(id) FROM petra_kapso_numeros")
+                    "SELECT COUNT(*), MIN(id) FROM panel.petra_kapso_numeros")
                 total, first_id = cur.fetchone()
                 if total == 1 and first_id:
                     cur.execute(
-                        "UPDATE petra_kapso_numeros SET activo = TRUE "
+                        "UPDATE panel.petra_kapso_numeros SET activo = TRUE "
                         "WHERE id = %s", (first_id,))
             conn.commit()
     except Exception as e:
@@ -11135,8 +11135,8 @@ def panel_v2_kapso():
                        COALESCE(w.phone_e164, k.e164)      AS e164,
                        COALESCE(w.display_name, k.label)   AS label,
                        k.activo
-                  FROM petra_kapso_numeros k
-                  LEFT JOIN waba_conectadas w
+                  FROM panel.petra_kapso_numeros k
+                  LEFT JOIN panel.waba_conectadas w
                          ON w.phone_number_id = k.phone_id
                  ORDER BY k.activo DESC, k.creado_en ASC""")
             for r in cur.fetchall():
@@ -11163,7 +11163,7 @@ def panel_v2_kapso_numeros_agregar():
     if not phone_id:
         return jsonify({"ok": False, "msg": "phone_id requerido"}), 400
     with _db._conexion_directa() as conn, conn.cursor() as cur:
-        cur.execute("""INSERT INTO petra_kapso_numeros (phone_id, waba_id, e164, label)
+        cur.execute("""INSERT INTO panel.petra_kapso_numeros (phone_id, waba_id, e164, label)
                        VALUES (%s, %s, %s, %s)
                        ON CONFLICT (phone_id) DO UPDATE
                          SET waba_id = EXCLUDED.waba_id,
@@ -11181,8 +11181,8 @@ def panel_v2_kapso_numeros_activar(nid):
     from flask import jsonify
     _check_token()
     with _db._conexion_directa() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE petra_kapso_numeros SET activo = FALSE WHERE activo")
-        cur.execute("UPDATE petra_kapso_numeros SET activo = TRUE WHERE id = %s", (nid,))
+        cur.execute("UPDATE panel.petra_kapso_numeros SET activo = FALSE WHERE activo")
+        cur.execute("UPDATE panel.petra_kapso_numeros SET activo = TRUE WHERE id = %s", (nid,))
         if cur.rowcount == 0:
             conn.rollback()
             return jsonify({"ok": False, "msg": "no existe"}), 404
@@ -11195,6 +11195,6 @@ def panel_v2_kapso_numeros_eliminar(nid):
     from flask import jsonify
     _check_token()
     with _db._conexion_directa() as conn, conn.cursor() as cur:
-        cur.execute("DELETE FROM petra_kapso_numeros WHERE id = %s", (nid,))
+        cur.execute("DELETE FROM panel.petra_kapso_numeros WHERE id = %s", (nid,))
         conn.commit()
     return jsonify({"ok": True})

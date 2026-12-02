@@ -33,7 +33,7 @@ def flag(nombre, default=False):
         try:
             with _db._conexion_directa(timeout=3) as conn:
                 rows = conn.execute(
-                    "SELECT nombre, activo FROM petra_flags").fetchall()
+                    "SELECT nombre, activo FROM panel.petra_flags").fetchall()
             cache["data"] = {r[0]: bool(r[1]) for r in rows}
             cache["ts"] = now
         except Exception:

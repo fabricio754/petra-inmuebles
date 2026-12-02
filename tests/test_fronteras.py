@@ -18,10 +18,21 @@ def test_contratos_de_imports():
     assert out.returncode == 0, out.stdout[-4000:] + out.stderr[-2000:]
 
 
-# Tablas que ya viven en un schema de servicio (fase 1). El SQL debe
-# nombrarlas con el schema: las vistas de compatibilidad en public se borran.
+# Tablas que ya viven en un schema de servicio (fase 1). El código del
+# servicio DUEÑO debe nombrarlas con el schema. `solo_en`: archivos/carpetas
+# del dueño (los demás servicios leen por la vista de public); None = todo
+# app/ (no quedan vistas).
 TABLAS_MOVIDAS = {
-    "propietarios": ("asistente_borradores", "asistente_guia", "asistente_ignorados"),
+    "propietarios": {
+        "tablas": ("asistente_borradores", "asistente_guia", "asistente_ignorados"),
+        "solo_en": None,
+    },
+    "panel": {
+        "tablas": ("petra_flags", "campana_templates", "waba_conectadas",
+                   "petra_kapso_numeros", "petra_contenidos", "petra_media_estacion",
+                   "template_slots", "petra_disparadores"),
+        "solo_en": ("app/petra_panel.py", "app/panel/"),
+    },
 }
 
 
@@ -33,13 +44,16 @@ def test_sql_usa_nombres_calificados():
             if not nombre.endswith(".py"):
                 continue
             ruta = os.path.join(base, nombre)
+            rel = os.path.relpath(ruta, RAIZ)
             texto = open(ruta, encoding="utf-8").read()
-            for esquema, tablas in TABLAS_MOVIDAS.items():
-                for t in tablas:
+            for esquema, cfg in TABLAS_MOVIDAS.items():
+                if cfg["solo_en"] and not rel.startswith(cfg["solo_en"]):
+                    continue
+                for t in cfg["tablas"]:
                     patron = rf"\b(FROM|INTO|UPDATE|JOIN)\s+(?!{esquema}\.){t}\b"
                     for m in re.finditer(patron, texto):
                         linea = texto.count("\n", 0, m.start()) + 1
-                        malos.append(f"{os.path.relpath(ruta, RAIZ)}:{linea} {t}")
+                        malos.append(f"{rel}:{linea} {t}")
     assert not malos, "Usar el nombre con schema:\n" + "\n".join(malos)
 
 
