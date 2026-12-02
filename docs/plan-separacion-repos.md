@@ -114,6 +114,27 @@ sin OK, cada paso reversible solo. Bot principal (+573001278631 /
 
 ### Fase 1 — Cada servicio dueño de sus datos (riesgo medio, ~6 PRs)
 
+**Procedimiento por grupo de tablas** (probado en Postgres: INSERT, UPDATE,
+DELETE, RETURNING y ON CONFLICT siguen funcionando a través de la vista):
+
+1. Sacar el DDL de esas tablas de `schema.sql` a una migración (no cambia
+   nada en prod: es idempotente). Necesario porque `schema.sql` hace
+   `ALTER TABLE`/`CREATE INDEX` que fallarían contra una vista.
+2. Migración que hace `CREATE SCHEMA <servicio>`, `ALTER TABLE ... SET
+   SCHEMA <servicio>` y deja `CREATE VIEW public.<tabla>` → el código viejo
+   sigue andando sin cambios.
+3. El código del servicio pasa a usar nombres calificados
+   (`<servicio>.<tabla>`); los demás servicios leen la vista.
+4. Se borran las vistas que ya nadie usa.
+
+Primer grupo: tablas del asistente (`asistente_borradores`, `asistente_guia`,
+`asistente_ignorados`) → schema `propietarios`.
+
+Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
+(pisaría trabajo en paralelo de Fabricio y no aporta hasta la Fase 4, donde
+`git filter-repo` las mueve igual). Propietarios sí quedó en
+`app/propietarios/`.
+
 1. **Schemas de Postgres por servicio:** `qr`, `propietarios`, `panel`.
    Mover tablas con `ALTER TABLE ... SET SCHEMA` y dejar en `public` una
    **vista con el mismo nombre** → el código viejo sigue funcionando el día

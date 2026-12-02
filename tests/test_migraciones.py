@@ -30,7 +30,7 @@ def conn_aislada():
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         conn.execute(f"CREATE SCHEMA {esquema}")
         conn.commit()
-        conn.execute(f"SET search_path TO {esquema}")
+        conn.execute(f"SET search_path TO {esquema}, public")
         try:
             yield conn
         finally:
