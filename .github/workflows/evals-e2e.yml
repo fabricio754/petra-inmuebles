@@ -9,6 +9,7 @@ on:
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/**"
+      - "CLAUDE.md"
   push:
     branches: [main]
     paths:
@@ -16,6 +17,7 @@ on:
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/**"
+      - "CLAUDE.md"
   workflow_dispatch:
 
 jobs:

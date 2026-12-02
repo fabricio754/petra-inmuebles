@@ -31,9 +31,10 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 
 ## Rama y branch rules
 
-- Desarrollo: `claude/tender-fermi-ltnrzb` o la que sea la rama activa del momento.
+- Desarrollo: ramas `claude/*` activas del momento. Todo va directo a PR contra `main`.
 - Push directo a `main` **está bloqueado**. Requiere PR + check `evals` verde.
 - Solo el check `evals` bloquea merge. Workflows viejos no relacionados pueden estar rojos.
+- La rama `develop` fue eliminada el 2026-12-01 (staging se apagó, ver más abajo). Si la ves resurgir, es un error.
 
 ## Arquitectura: servicios en Render
 
@@ -41,18 +42,22 @@ Hoy el repo `petra-inmuebles` levanta **Panel + Bot Petra en el mismo deploy** (
 
 Servicios activos:
 - `petra-inmuebles-prod` (prod) — rama `main` → petra-inmuebles.onrender.com + panel.soypetra.com
-- `petra-staging` (pruebas) — rama `develop` → petra-staging.onrender.com
 - `petra-web-prod` (landing) — rama `main` → soypetra.com
 - `petra-social-api-prod` (API redes) — rama `main` → petra-social-api.onrender.com
-- Postgres `petra-db-prod` — **compartida entre prod y staging** (riesgo: un rompimiento en staging voltea prod).
+- Postgres `petra-db-prod` — única DB. Backup = Point-in-Time Recovery (3 días).
 
-Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains). Cuota Render: 2/2 custom domains usados en el plan gratis.
+Servicio apagado:
+- `petra-staging` — suspendido el 2026-12-01. Tenía la rama `develop` y compartía DB con prod (riesgo real). Lo cerramos porque CI (pytest + evals + Claude Approvals) atrapa lo que antes probábamos ahí, y porque un error en staging volteaba prod.
 
-## Scheduler sólo en prod
+Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains).
 
-El scheduler (`app/scheduler.py`) corre únicamente en `petra-inmuebles` (prod). En `petra-staging` está apagado por env var `SCHEDULER_ENABLED=0`. Esto evita que un deploy de pruebas reenvíe mensajes reales o dispare tareas periódicas duplicadas.
+## Scheduler
 
-**No lo prendas en staging** sin asegurarte de que la whitelist y la DB estén aisladas de prod.
+El scheduler (`app/scheduler.py`) corre en `petra-inmuebles-prod` con env var `SCHEDULER_ENABLED=1`. Ya no hay staging, así que no hay que preocuparse por doble-firing.
+
+Si alguna vez resucitamos staging (ver sección de abajo), **asegurarse** de que:
+- `SCHEDULER_ENABLED=0` en staging para que no dispare crons.
+- DB separada (o whitelist aislada) para no voltear prod.
 
 ## Feature flags
 
@@ -77,6 +82,19 @@ else:
 2. Usarlo directo con `_flag("X", default=False)` — si no existe en DB, devuelve el default.
 
 Después de un toggle manual en DB, llamar `_flags_cache_bust()` o esperar 30s.
+
+## Si querés resucitar staging
+
+No tenemos staging. Si en algún momento hace falta uno (para probar algo que CI no puede cubrir):
+
+1. Levantar servicio nuevo en Render apuntando a una rama `staging` (no `develop`, está muerta).
+2. **DB separada** — no compartir con prod. Crear `petra-db-staging` o usar PR previews.
+3. `SCHEDULER_ENABLED=0` en staging.
+4. `MODO_STAGING=1` en staging (activa el router staging y marca banners).
+5. En prod, setear `PETRA_STAGING_URL=https://<nueva-staging>.onrender.com` y `PETRA_PILOTO_WHITELIST=<telefonos>` solo si querés redirigir tráfico de prueba.
+6. **Nunca** poner el bot principal (+573001278631 / +573001301331) en la whitelist.
+
+Antes de hacerlo, preguntate si no alcanza con tests + CI + rollback. La respuesta casi siempre es que alcanza.
 
 ## Rollback de deploys en Render
 
