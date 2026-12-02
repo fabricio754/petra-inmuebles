@@ -142,7 +142,7 @@ Grupo 2 (hecho, migración 005 + #685): config del panel (`petra_flags`,
 `petra_contenidos`, `petra_media_estacion`, `template_slots`,
 `petra_disparadores`) → schema `panel`; los bots siguen leyendo por las
 vistas.
-Grupo 3: las 33 tablas del bot QR → schema `qr`. Paso 1 hecho: su DDL en
+Grupo 3: las 33 tablas del bot QR → schema `qr` (migración 006). Paso 1 hecho: su DDL en
 `schema.sql` usa `petra_ddl()`.
 
 Ojo con las vistas: `SELECT *` congela las columnas al crear la vista. Si
