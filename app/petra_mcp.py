@@ -26,6 +26,9 @@ petra_mcp_bp = Blueprint("petra_mcp", __name__)
 # Tools definidos
 # ---------------------------------------------------------------------------
 
+_TIPOS_INMUEBLE = {"apartamento", "casa", "oficina", "parqueadero",
+                   "deposito", "habitacion", "local"}
+
 _TOOLS = [
     {
         "name": "listar_agentes",
@@ -344,6 +347,107 @@ _TOOLS = [
                 },
             },
             "required": ["telefono", "confirm"],
+        },
+    },
+    {
+        "name": "crear_inmueble",
+        "description": (
+            "Crea un INMUEBLE dentro de un conjunto (queda publicado y activo). "
+            "Obligatorios: codigo (del conjunto) y operacion (arriendo|venta). "
+            "OJO: si se pasa propietario_telefono, el pipeline de propietarios "
+            "le manda la plantilla de bienvenida por WhatsApp en el próximo "
+            "ciclo. Si ya existe un inmueble activo igual (mismo conjunto, "
+            "nro, operación y tipo) no lo duplica: devuelve error ya_existe "
+            "con su id (forzar=true para crearlo igual)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "codigo": {"type": "string", "description": "Código del conjunto."},
+                "operacion": {"type": "string", "enum": ["arriendo", "venta"]},
+                "tipo": {"type": "string", "enum": sorted(_TIPOS_INMUEBLE),
+                         "description": "Default apartamento."},
+                "nro": {"type": "string", "description": "Número/torre del inmueble."},
+                "habitaciones": {"type": "integer"},
+                "banos": {"type": "integer"},
+                "m2": {"type": "integer"},
+                "precio": {"type": "integer", "description": "En pesos (canon o precio de venta)."},
+                "admin_valor": {"type": "integer", "description": "Valor de administración."},
+                "admin_incluida": {"type": "boolean"},
+                "propietario_telefono": {"type": "string",
+                                         "description": "Celular del propietario (la DB lo normaliza a 57...)."},
+                "forzar": {"type": "boolean", "description": "Crear aunque exista uno igual."},
+            },
+            "required": ["codigo", "operacion"],
+        },
+    },
+    {
+        "name": "listar_inmuebles",
+        "description": (
+            "Lista los inmuebles de un conjunto (activos por defecto) con sus datos."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "codigo": {"type": "string", "description": "Código del conjunto."},
+                "incluir_inactivos": {"type": "boolean"},
+            },
+            "required": ["codigo"],
+        },
+    },
+    {
+        "name": "ficha_inmueble",
+        "description": (
+            "Ficha completa de un inmueble: datos, conjunto y su media "
+            "(fotos/videos). codigo_inmueble es 'P' + id, ej. 'P0165' (o el id)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"codigo_inmueble": {"type": "string"}},
+            "required": ["codigo_inmueble"],
+        },
+    },
+    {
+        "name": "actualizar_inmueble",
+        "description": (
+            "Edita un inmueble. Campos: tipo, nro, operacion, habitaciones, "
+            "banos, m2, precio, admin_valor, admin_incluida, "
+            "propietario_telefono, activo (false = despublicado)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "codigo_inmueble": {"type": "string"},
+                "campos": {
+                    "type": "object",
+                    "properties": {
+                        "tipo": {"type": "string", "enum": sorted(_TIPOS_INMUEBLE)},
+                        "nro": {"type": "string"},
+                        "operacion": {"type": "string", "enum": ["arriendo", "venta"]},
+                        "habitaciones": {"type": "integer"},
+                        "banos": {"type": "integer"},
+                        "m2": {"type": "integer"},
+                        "precio": {"type": "integer"},
+                        "admin_valor": {"type": "integer"},
+                        "admin_incluida": {"type": "boolean"},
+                        "propietario_telefono": {"type": "string"},
+                        "activo": {"type": "boolean"},
+                    },
+                },
+            },
+            "required": ["codigo_inmueble", "campos"],
+        },
+    },
+    {
+        "name": "desactivar_inmueble",
+        "description": (
+            "Despublica un inmueble (activo=false). No lo borra: se puede "
+            "reactivar con actualizar_inmueble activo=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"codigo_inmueble": {"type": "string"}},
+            "required": ["codigo_inmueble"],
         },
     },
 ]
@@ -1054,6 +1158,193 @@ def _t_ficha_conjunto(args):
     }
 
 
+def _int_o_none(v, campo):
+    if v is None or v == "":
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{campo}_no_es_numero")
+    if n < 0:
+        raise ValueError(f"{campo}_negativo")
+    return n
+
+
+def _t_crear_inmueble(args):
+    cod = (args.get("codigo") or "").strip()
+    operacion = (args.get("operacion") or "").strip().lower()
+    tipo = (args.get("tipo") or "apartamento").strip().lower()
+    nro = (args.get("nro") or "").strip() or "(sin especificar)"
+    tel = (args.get("propietario_telefono") or "").strip() or None
+    if not cod:
+        return {"error": "falta codigo"}
+    if operacion not in ("arriendo", "venta"):
+        return {"error": "operacion_invalida", "validos": ["arriendo", "venta"]}
+    if tipo not in _TIPOS_INMUEBLE:
+        return {"error": f"tipo_invalido:{tipo}", "validos": sorted(_TIPOS_INMUEBLE)}
+    try:
+        hab = _int_o_none(args.get("habitaciones"), "habitaciones")
+        banos = _int_o_none(args.get("banos"), "banos")
+        m2 = _int_o_none(args.get("m2"), "m2")
+        precio = _int_o_none(args.get("precio"), "precio") or 0
+        admin_valor = _int_o_none(args.get("admin_valor"), "admin_valor")
+    except ValueError as e:
+        return {"error": str(e)}
+    admin_incluida = args.get("admin_incluida")
+    if admin_incluida is not None:
+        admin_incluida = bool(admin_incluida)
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute(
+            "SELECT id FROM conjuntos_visitante WHERE codigo = %s", (cod,)
+        ).fetchone()
+        if not row:
+            return {"error": f"conjunto_no_encontrado:{cod}"}
+        cid = row[0]
+        if not args.get("forzar"):
+            dup = conn.execute(
+                "SELECT id FROM inmuebles_visitante "
+                " WHERE conjunto_id = %s AND nro = %s AND operacion = %s "
+                "   AND tipo = %s AND activo LIMIT 1",
+                (cid, nro, operacion, tipo)).fetchone()
+            if dup:
+                return {"error": "ya_existe", "inmueble_id": dup[0]}
+        nuevo = conn.execute(
+            "INSERT INTO inmuebles_visitante "
+            "(conjunto_id, tipo, nro, operacion, habitaciones, banos, m2, "
+            " precio, admin_valor, admin_incluida, propietario_telefono, "
+            " fuente, activo) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE) "
+            "RETURNING id, propietario_telefono",
+            (cid, tipo, nro, operacion, hab, banos, m2, precio,
+             admin_valor, admin_incluida, tel)).fetchone()
+        conn.commit()
+    log.info("[mcp] crear_inmueble id=%s conjunto=%s op=%s tipo=%s",
+             nuevo[0], cod, operacion, tipo)
+    return {"ok": True, "inmueble_id": nuevo[0],
+            "codigo_inmueble": _codigo_inmueble(nuevo[0]), "codigo": cod,
+            "operacion": operacion, "tipo": tipo, "nro": nro, "precio": precio,
+            "propietario_telefono": nuevo[1]}
+
+
+def _t_listar_inmuebles(args):
+    cod = (args.get("codigo") or "").strip()
+    if not cod:
+        return {"error": "falta codigo"}
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute(
+            "SELECT id FROM conjuntos_visitante WHERE codigo = %s", (cod,)
+        ).fetchone()
+        if not row:
+            return {"error": f"conjunto_no_encontrado:{cod}"}
+        rows = conn.execute(
+            "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
+            "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en "
+            "  FROM inmuebles_visitante WHERE conjunto_id = %s "
+            + ("" if args.get("incluir_inactivos") else "AND activo ")
+            + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
+    cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
+            "precio", "admin_valor", "admin_incluida", "propietario_telefono",
+            "activo", "creado_en")
+    out = []
+    for r in rows:
+        d = dict(zip(cols, r))
+        d["creado_en"] = d["creado_en"].isoformat() if d["creado_en"] else ""
+        d["codigo_inmueble"] = _codigo_inmueble(d["id"])
+        out.append(d)
+    return {"codigo": cod, "total": len(out), "inmuebles": out}
+
+
+_CAMPOS_INMUEBLE = {
+    "tipo": "txt", "nro": "txt", "operacion": "txt", "habitaciones": "int",
+    "banos": "int", "m2": "int", "precio": "int", "admin_valor": "int",
+    "admin_incluida": "bool", "propietario_telefono": "txt", "activo": "bool",
+}
+
+
+def _codigo_inmueble(iid):
+    return f"P{iid:04d}"
+
+
+def _id_inmueble(conn, cod):
+    """'P0165' / 'p165' / '165' → id existente, o None."""
+    try:
+        iid = int((cod or "").strip().lstrip("Pp"))
+    except ValueError:
+        return None
+    row = conn.execute("SELECT id FROM inmuebles_visitante WHERE id = %s",
+                       (iid,)).fetchone()
+    return row[0] if row else None
+
+
+def _t_ficha_inmueble(args):
+    with _db._conexion_directa(timeout=10) as conn:
+        iid = _id_inmueble(conn, args.get("codigo_inmueble"))
+        if not iid:
+            return {"error": f"inmueble_no_encontrado:{args.get('codigo_inmueble')}"}
+        cur = conn.execute(
+            "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, "
+            "       i.habitaciones, i.banos, i.m2, i.precio, i.admin_valor, "
+            "       i.admin_incluida, i.propietario_telefono, i.activo, i.fuente, "
+            "       i.creado_en "
+            "  FROM inmuebles_visitante i "
+            "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
+            " WHERE i.id = %s", (iid,))
+        cols = [d.name for d in cur.description]
+        d = dict(zip(cols, cur.fetchone()))
+        media = conn.execute(
+            "SELECT id, tipo, url, created_at FROM qr.petra_conjunto_media "
+            " WHERE inmueble_id = %s ORDER BY created_at DESC", (iid,)).fetchall()
+    d["codigo_inmueble"] = _codigo_inmueble(iid)
+    d["conjunto_codigo"] = d.pop("codigo")
+    d["conjunto_nombre"] = d.pop("nombre")
+    d["creado_en"] = d["creado_en"].isoformat() if d["creado_en"] else ""
+    d["media"] = [{"id": m[0], "tipo": m[1], "url": m[2],
+                   "created_at": m[3].isoformat() if m[3] else ""} for m in media]
+    return d
+
+
+def _t_actualizar_inmueble(args):
+    campos = args.get("campos") or {}
+    if not isinstance(campos, dict) or not campos:
+        return {"error": "falta campos"}
+    set_parts, params = [], []
+    for k, v in campos.items():
+        clase = _CAMPOS_INMUEBLE.get(k)
+        if not clase:
+            return {"error": f"campo_invalido:{k}", "validos": sorted(_CAMPOS_INMUEBLE)}
+        if k == "tipo" and v not in _TIPOS_INMUEBLE:
+            return {"error": f"tipo_invalido:{v}", "validos": sorted(_TIPOS_INMUEBLE)}
+        if k == "operacion" and v not in ("arriendo", "venta"):
+            return {"error": "operacion_invalida", "validos": ["arriendo", "venta"]}
+        if clase == "int":
+            try:
+                v = _int_o_none(v, k)
+            except ValueError as e:
+                return {"error": str(e)}
+        elif clase == "bool":
+            v = None if v is None else bool(v)
+        else:
+            v = (str(v).strip() or None) if v is not None else None
+        if k in ("tipo", "nro", "operacion", "precio", "activo") and v is None:
+            return {"error": f"{k}_no_puede_ser_vacio"}
+        set_parts.append(f"{k} = %s")
+        params.append(v)
+    with _db._conexion_directa(timeout=10) as conn:
+        iid = _id_inmueble(conn, args.get("codigo_inmueble"))
+        if not iid:
+            return {"error": f"inmueble_no_encontrado:{args.get('codigo_inmueble')}"}
+        conn.execute(f"UPDATE inmuebles_visitante SET {', '.join(set_parts)} "
+                     "WHERE id = %s", (*params, iid))
+        conn.commit()
+    log.info("[mcp] actualizar_inmueble id=%s campos=%s", iid, sorted(campos))
+    return {"ok": True, "codigo_inmueble": _codigo_inmueble(iid), "actualizado": campos}
+
+
+def _t_desactivar_inmueble(args):
+    return _t_actualizar_inmueble({"codigo_inmueble": args.get("codigo_inmueble"),
+                                   "campos": {"activo": False}})
+
+
 _TOOL_FNS = {
     "listar_agentes": _t_listar_agentes,
     "ficha_agente": _t_ficha_agente,
@@ -1071,6 +1362,11 @@ _TOOL_FNS = {
     "actualizar_media_tipo": _t_actualizar_media_tipo,
     "cambiar_telefono_agente": _t_cambiar_telefono_agente,
     "eliminar_agente": _t_eliminar_agente,
+    "crear_inmueble": _t_crear_inmueble,
+    "listar_inmuebles": _t_listar_inmuebles,
+    "ficha_inmueble": _t_ficha_inmueble,
+    "actualizar_inmueble": _t_actualizar_inmueble,
+    "desactivar_inmueble": _t_desactivar_inmueble,
 }
 
 
