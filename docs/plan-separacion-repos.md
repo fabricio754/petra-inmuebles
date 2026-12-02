@@ -1,127 +1,194 @@
-# Plan: separar petra-inmuebles en 3 repos
+# Plan: separar Petra en servicios independientes (versión "bien hecha")
 
 Fecha: 2026-12-02 · Estado: propuesta, pendiente OK de Fabricio.
 
-## Objetivo
+## Principio
 
-Que cada servicio de Render tenga su propio repo, su propio CI y su propio
-agente, sin pisarse:
+Lo que hace independientes a los servicios no es el repo, son **los datos y
+los contratos**:
 
-| Servicio Render | Repo destino | Qué contiene |
+1. Cada tabla tiene **un solo servicio dueño**. Solo el dueño escribe.
+2. Los demás leen por **vistas publicadas** (solo lectura) o piden cambios
+   por **API interna**.
+3. El schema de cada servicio se cambia con **migraciones versionadas**,
+   aplicadas antes del deploy, no al arrancar.
+4. El panel no tiene lógica de negocio: lee vistas y llama APIs de los bots.
+5. Recién con eso cumplido se separan los repos (paso mecánico, 1 día).
+
+Servicios:
+
+| Servicio | Dominio | Hoy en Render |
 |---|---|---|
-| `petra-inmuebles-prod` | `petra-inmuebles` (se queda) | Bot QR (Meta) + ~20 crons |
-| `petra-propietarios-prod` | `petra-propietarios` (nuevo) | Bot Petra (Kapso) + 3 crons + asistente |
-| `petra-panel-prod` | `petra-panel` (nuevo) | Panel admin `/panel/petra/*` |
-| — | `petra-comun` (nuevo) | Código compartido: DB, flags, clientes WhatsApp/Kapso, schema |
-
-## Diagnóstico (por qué no se puede copiar y pegar hoy)
-
-Hoy los 3 entry points cargan 42 archivos en común (~34 mil líneas).
-Las uniones que lo causan:
-
-1. **`scheduler.py` es uno solo** (1.734 líneas). Mezcla crons del bot QR y
-   de Kapso → propietarios arrastra `petra_core` y todo `petra_agents/`.
-2. **El panel llama funciones de los bots directamente** (~60 imports):
-   envía mensajes (`petra_wa`, `petra_kapso`), corre el simulador, nudges,
-   capacitación, briefing, evals, kits, botones. Al separar, el panel no
-   puede importar código de otro repo: tiene que pedírselo al bot por HTTP.
-3. **`asistente.py` importa `petra_panel._flag`** → propietarios carga el
-   panel entero (11.500 líneas) solo por un flag.
-4. **`db.py` importa `petra_visitante.router`** (refresco de caché de
-   conjuntos) → la DB depende del bot QR.
-5. **Los 3 servicios corren `schema.sql` al arrancar** contra la misma DB.
-
-## Reglas de la migración
-
-- Un PR por paso, CI verde antes y después, nada a `main` sin OK.
-- Cada paso se puede revertir solo (rollback de Render o revert del PR).
-- Mientras se mueve un módulo, nadie más edita ese módulo (congelamiento
-  corto, solo durante ese PR).
-- Bot principal (+573001278631 / +573001301331) no se toca.
+| **QR** | Visitantes, agentes, conjuntos, contactos, crons Meta | `petra-inmuebles-prod` |
+| **Propietarios** | Número Petra vía Kapso, bienvenidas, pipeline de inmuebles, asistente de borradores | `petra-propietarios-prod` |
+| **Panel** | Admin, configuración, campañas | `petra-panel-prod` |
 
 ---
 
-## Fase 0 — Desenredar dentro del mismo repo (sin riesgo de infra)
+## Mapa de datos actual (producción, 62 tablas)
 
-Todo pasa en `petra-inmuebles`. Al final de esta fase, cada servicio
-importa solo su carpeta + `app/comun/`. Separar repos después es mecánico.
+Análisis del código (`INSERT/UPDATE/DELETE` = escribe, `FROM/JOIN` = lee),
+asignando cada cron de `scheduler.py` al servicio que lo corre.
 
-| # | PR | Qué hace | Riesgo |
+### Tablas con un solo escritor (fáciles: 44)
+
+**Dueño QR (33):** `webhook_queue`, `petra_llm_logs`, `petra_mensajes_vistos`,
+`petra_textos`, `petra_paso_eventos`, `petra_auditoria_eventos`,
+`petra_interesados_qr`, `petra_tool_calls`, `petra_outbound_queue`,
+`petra_oportunidades`, `petra_edificios`, `visitante_contactos`,
+`petra_botones_estacion`, `petra_integracion_errores`,
+`petra_autorizaciones_admin`, `petra_mensajes_pendientes_llm`,
+`petra_conjunto_media`, `petra_agente_link_hits`, `petra_comisiones`,
+`petra_contratos`, `petra_agente_conjuntos`, `petra_conversacion_estado`,
+`petra_mandatos`, `petra_consentimientos`, `petra_pagos_arriendo`,
+`petra_remarketing_eventos`, `petra_busquedas`, `petra_mensajes_extra`,
+`petra_postulaciones_arriendo`, `petra_ofertas`, `petra_slots_visita`,
+`petra_administraciones_arriendo`, `petra_dashboard_tokens`.
+
+**Dueño Propietarios (3):** `asistente_borradores`, `asistente_guia`,
+`asistente_ignorados`.
+
+**Dueño Panel (8, configuración que leen los bots):** `petra_flags`,
+`campana_templates`, `waba_conectadas`, `petra_kapso_numeros`,
+`petra_contenidos`, `petra_media_estacion`, `template_slots`,
+`petra_disparadores`.
+
+### Tablas con varios escritores (el problema real: 15)
+
+| Tabla | Escriben hoy | Dueño propuesto | Cómo escriben los otros |
 |---|---|---|---|
-| 0.1 | Un solo dueño del schema | Env `APLICAR_SCHEMA` (default 1). Panel y propietarios con `0`. Solo el bot QR corre `schema.sql`. | Bajo |
-| 0.2 | Flag del asistente | `asistente.py` usa `app.panel.flags.flag` en vez de `petra_panel._flag`. | Muy bajo |
-| 0.3 | DB sin bot | `db.py` deja de importar `petra_visitante`; el refresco de caché se registra como hook desde el bot. | Bajo |
-| 0.4 | Partir scheduler | `scheduler.py` → `scheduler_qr.py` + `scheduler_propietarios.py` + helpers comunes. | Medio |
-| 0.5 | Carpeta común | Crear `app/comun/` con `db.py`, `flags.py`, `metricas.py`, clientes Meta/Kapso de bajo nivel. Re-exportar desde la ubicación vieja. | Medio |
-| 0.6 | Carpeta propietarios | Mover `petra_kapso.py`, `petra_wa.py`, `asistente.py`, `scheduler_propietarios.py`, `propietarios_server.py` → `app/propietarios/`. | Medio |
-| 0.7 | API interna en bots | Endpoints `/interno/*` en bot QR y propietarios (token compartido `PETRA_INTERNO_TOKEN`) para cada acción que hoy el panel importa: enviar mensaje, simulador, nudges, capacitación, briefing, kits, evals, botones, Kapso. | Medio |
-| 0.8 | Panel usa la API | Reemplazar los ~60 imports del panel por llamadas a `/interno/*` (cliente `app/panel/cliente_bots.py`). Lecturas de datos siguen yendo directo a la DB. Varios PRs, por grupos de pantallas. | **Alto** (el más largo) |
-| 0.9 | Candado en CI | `import-linter` en pytest: propietarios y panel solo pueden importar `app.comun` + su carpeta. Si alguien re-enreda, CI falla. | Bajo |
+| `mensajes` | QR, Propietarios, Panel | Partir: `qr.mensajes` y `propietarios.mensajes` | Panel lee vista unificada `v_mensajes` |
+| `meta` (clave-valor) | QR, Propietarios, Panel | Partir por servicio | Cada uno su tabla |
+| `inmuebles_visitante` | QR (alta), Propietarios (pipeline), Panel | **Decisión pendiente** (ver abajo) | API |
+| `petra_bienvenidas_enviadas` | Propietarios, Panel | Propietarios | API |
+| `petra_contactos` | QR, Panel | QR | API |
+| `petra_contacto_roles` | QR, Panel | QR | API |
+| `conjuntos_visitante` | QR, Panel | QR | API |
+| `petra_sesion_chat` | QR, Panel (simulador) | QR | API |
+| `petra_intent_activo` | QR, Panel | QR | API |
+| `petra_inmuebles` | QR, Panel | QR | API |
+| `petra_visitas` | QR, Panel | QR | API |
+| `petra_casos_soporte` | QR, Panel | QR | API |
+| `petra_capacitacion_progreso` | QR, Panel | QR | API |
+| `petra_nudges` | QR, Panel | QR | API |
+| `petra_anuncios_detectados` | QR, Panel | QR | API |
 
-Salida de Fase 0: `tests/test_smoke.py` levanta cada entry point y el
-linter confirma 0 imports cruzados.
+### Tablas sin uso en el código (3)
 
-## Fase 1 — Extraer `petra-comun`
+`one_shot_migrations`, `soy_petra_social_tokens`, `petra_staging_whitelist`.
+Antes de borrar: confirmar que `petra-social-api-prod` (repo `petra-videos`)
+no usa `soy_petra_social_tokens`. Si la usa, **hay un 4.º servicio en la
+misma DB** y entra en este plan.
 
-1. Crear repo privado `fabricio754/petra-comun` con `app/comun/` + `schema.sql`
-   (con historial, vía `git filter-repo`).
-2. Empaquetarlo (`pyproject.toml`), versionar con tags (`v0.1.0`…).
-3. `petra-inmuebles` lo instala con
-   `pip install git+https://github.com/fabricio754/petra-comun@v0.1.0`.
-   Requiere un token de GitHub de solo lectura en Render — **lo carga
-   Fabricio en el dashboard**, nunca por chat.
-4. Regla: cambiar `petra-comun` = PR ahí + subir tag + PR en cada repo que
-   quiera la versión nueva. Cada servicio se actualiza cuando quiere.
+### Lecturas cruzadas que se vuelven vistas publicadas
 
-## Fase 2 — Repos nuevos y cambio en Render
-
-Por cada servicio (primero **propietarios**, después **panel**):
-
-1. Crear repo con historial de su carpeta (`git filter-repo`), su
-   `requirements.txt`, sus tests, su CLAUDE.md y su workflow de CI.
-2. Crear servicio nuevo en Render apuntando al repo nuevo
-   (`petra-propietarios-v2`, `petra-panel-v2`), mismas env vars,
-   `APLICAR_SCHEMA=0`. Auto-deploy "after CI checks pass".
-3. Verificar en paralelo con tráfico de prueba.
-4. Cambio:
-   - Propietarios: en Kapso cambiar URL del webhook al servicio nuevo;
-     apagar crons del viejo.
-   - Panel: mover dominio `panel.soypetra.com` al servicio nuevo.
-5. Dejar el servicio viejo suspendido 1 semana (rollback = volver a
-   apuntar webhook/dominio). Luego borrarlo.
-
-## Fase 3 — Limpiar `petra-inmuebles`
-
-- Borrar `app/propietarios/`, `app/panel/`, `panel_server.py`.
-- Quitar flags de transición (`ENABLE_PANEL`, `PROPIETARIOS_ENABLED`).
-- Actualizar CLAUDE.md de cada repo.
+- Propietarios lee de QR: `petra_contactos`, `conjuntos_visitante`,
+  `inmuebles_visitante`, `mensajes`.
+- QR lee de Panel: flags, contenidos, media, template_slots, disparadores.
+- Panel lee de todos (es el admin).
 
 ---
 
-## Base de datos (sigue siendo una sola)
+## Fases
 
-- `petra-db-prod` queda compartida. El schema vive en `petra-comun`.
-- Solo el bot QR aplica schema al arrancar. A futuro: migraciones con
-  numeración (`migrations/001_*.sql`) aplicadas por un job, no al arrancar.
-- Cuidado con el límite de conexiones (plan 256 MB): fijar tamaño de pool
-  por servicio.
+Reglas generales: un PR por paso, CI verde antes y después, nada a `main`
+sin OK, cada paso reversible solo. Bot principal (+573001278631 /
++573001301331) no se toca.
 
-## Orden y tamaño estimado
+### Fase 0 — Cimientos (riesgo bajo, ~8 PRs)
 
-| Fase | PRs aprox. | Notas |
+| # | Qué | Por qué |
 |---|---|---|
-| 0.1–0.3 | 3 chicos | Se pueden hacer ya. |
-| 0.4–0.6 | 3 medianos | Congelar scheduler/Kapso mientras tanto. |
-| 0.7–0.8 | 5–8 | El grueso. Congelar el grupo de pantallas que se esté migrando. |
-| 0.9 | 1 | |
-| 1 | 2 | Necesita token GitHub en Render (lo pone Fabricio). |
-| 2 | 2 por servicio | Cambio de webhook/dominio en horario de poco tráfico. |
-| 3 | 1–2 | |
+| 0.1 | Solo QR aplica `schema.sql` (env `APLICAR_SCHEMA`) | Hoy los 3 lo corren a la vez al arrancar |
+| 0.2 | Migraciones versionadas: `migrations/<servicio>/NNN_*.sql` + tabla `schema_migrations`, aplicadas con **Pre-Deploy Command** de Render | Cambios de schema controlados, por servicio, antes de que arranque el código |
+| 0.3 | `asistente.py` usa `app.panel.flags` (no `petra_panel._flag`) | Propietarios deja de cargar el panel entero |
+| 0.4 | `db.py` sin import de `petra_visitante` (hook) | La capa DB no depende de un bot |
+| 0.5 | Partir `scheduler.py` en `scheduler_qr.py` + `scheduler_propietarios.py` | Cada servicio con sus crons |
+| 0.6 | Carpetas `app/qr/`, `app/propietarios/`, `app/panel/`, `app/comun/` (re-exports en ubicación vieja) | Fronteras visibles |
+| 0.7 | `import-linter` en CI: cada servicio solo importa su carpeta + `app/comun` | Que nadie vuelva a enredar |
+| 0.8 | Límite de conexiones por servicio en el pool | DB de 256 MB compartida por 3–4 servicios |
 
-## Qué hago yo (agente infra) vs. Fabricio
+### Fase 1 — Cada servicio dueño de sus datos (riesgo medio, ~6 PRs)
 
-- **Yo:** PRs de código, verificar logs/deploys, env vars por API, chequear
-  que webhooks y crons corran en un solo lugar después de cada cambio.
-- **Fabricio:** aprobar cada merge; crear repos/servicios nuevos que
-  requieran dashboard; cargar tokens/secretos en Render; mover el dominio
-  en Render/Squarespace.
+1. **Schemas de Postgres por servicio:** `qr`, `propietarios`, `panel`.
+   Mover tablas con `ALTER TABLE ... SET SCHEMA` y dejar en `public` una
+   **vista con el mismo nombre** → el código viejo sigue funcionando el día
+   del cambio (cero downtime).
+2. **Un usuario de DB por servicio** (`petra_qr`, `petra_prop`,
+   `petra_panel`): escritura solo en su schema, lectura solo en las vistas
+   publicadas de los otros. La DB impide escrituras ajenas. *Verificar
+   antes que el plan de Render permite `CREATE ROLE`.*
+3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
+4. Borrar tablas muertas (tras confirmar lo de social-api).
+
+### Fase 2 — APIs internas y eventos (riesgo medio-alto, ~8 PRs)
+
+1. **API interna** en QR y Propietarios: `/interno/v1/*`, token
+   `PETRA_INTERNO_TOKEN` (lo carga Fabricio en Render), contratos con
+   modelos tipados y versión en la URL.
+2. **Panel como cliente:** reemplazar los ~60 imports de código de bots y
+   las escrituras de las 15 tablas compartidas por llamadas a la API.
+   Por grupos de pantallas, un PR por grupo.
+3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
+   schema del emisor + consumidor en el receptor (ej. "QR registró un
+   inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
+   externas por ahora: Postgres alcanza.
+
+### Fase 3 — Operación independiente (riesgo bajo, ~3 PRs)
+
+- CI por servicio (tests propios + tests de contrato de la API interna).
+- Sentry con `service` por servicio y `request_id` propagado entre
+  servicios.
+- En Render: Auto-Deploy "after CI checks pass" en los 3 + Build Filters
+  por carpeta + Pre-Deploy Command de migraciones.
+
+### Fase 4 — Separar repos (mecánico, ~1 día)
+
+Con Fases 0–3 cumplidas cada carpeta ya es autónoma:
+1. `git filter-repo` por carpeta → `petra-propietarios`, `petra-panel`
+   (con historial). `petra-inmuebles` queda como QR.
+2. `app/comun/` (DB, flags, logging: código chico) se **copia** en cada
+   repo. Nada de lógica de negocio compartida.
+3. Servicio nuevo en Render por repo, prueba en paralelo, cambio de
+   webhook Kapso / dominio `panel.soypetra.com`, viejo suspendido 1 semana
+   como rollback.
+
+En este punto se puede decidir quedarse en monorepo: el resultado
+operativo es el mismo.
+
+---
+
+## Decisiones que necesito de Fabricio
+
+1. **¿Quién es dueño de `inmuebles_visitante`?** Hoy QR la crea (alta
+   desde el flujo QR), Propietarios la avanza (pipeline) y Panel la edita.
+   Propuesta: **Propietarios** es dueño (el inmueble es del propietario);
+   QR emite el evento "inmueble registrado" y Propietarios lo inserta.
+2. **¿`petra-social-api` usa la DB?** Define si es un 4.º servicio en el
+   plan.
+3. **Congelamientos:** durante cada PR de Fase 0/1, el módulo que se mueve
+   no recibe otros cambios (dura lo que dura ese PR).
+
+## Hallazgo lateral
+
+`petra_bienvenidas_enviadas` tiene 84 filas y ~380 mil updates: el cron
+`_reconciliar_bienvenidas` reescribe todas las filas cada minuto aunque no
+cambien. Arreglarlo (escribir solo si cambia) baja carga en una DB chica.
+
+## Estimación
+
+| Fase | PRs | Riesgo |
+|---|---|---|
+| 0 | ~8 | Bajo |
+| 1 | ~6 | Medio |
+| 2 | ~8 | Medio-alto |
+| 3 | ~3 | Bajo |
+| 4 | 2–3 + cambio en Render | Bajo (con rollback) |
+
+## Qué hago yo vs. Fabricio
+
+- **Yo:** PRs, migraciones, verificar logs/deploys/DB tras cada paso,
+  confirmar que crons y webhooks corren en un solo lugar.
+- **Fabricio:** OK de cada merge, decisiones de arriba, crear repos y
+  servicios en Render, cargar tokens/secretos (nunca por chat), mover
+  dominio.
