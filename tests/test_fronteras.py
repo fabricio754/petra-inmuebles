@@ -64,6 +64,18 @@ TABLAS_DE_SERVICIO = (
     "asistente_borradores", "asistente_guia", "asistente_ignorados",
     "petra_flags", "campana_templates", "waba_conectadas", "petra_kapso_numeros",
     "petra_contenidos", "petra_media_estacion", "template_slots", "petra_disparadores",
+    # bot QR (grupo 3)
+    "webhook_queue", "petra_llm_logs", "petra_mensajes_vistos", "petra_textos",
+    "petra_paso_eventos", "petra_auditoria_eventos", "petra_interesados_qr",
+    "petra_tool_calls", "petra_outbound_queue", "petra_oportunidades",
+    "petra_edificios", "visitante_contactos", "petra_botones_estacion",
+    "petra_integracion_errores", "petra_autorizaciones_admin",
+    "petra_mensajes_pendientes_llm", "petra_conjunto_media", "petra_agente_link_hits",
+    "petra_comisiones", "petra_contratos", "petra_agente_conjuntos",
+    "petra_conversacion_estado", "petra_mandatos", "petra_consentimientos",
+    "petra_pagos_arriendo", "petra_remarketing_eventos", "petra_busquedas",
+    "petra_mensajes_extra", "petra_postulaciones_arriendo", "petra_ofertas",
+    "petra_slots_visita", "petra_administraciones_arriendo", "petra_dashboard_tokens",
 )
 
 

@@ -137,10 +137,18 @@ fallan, el servicio arranca igual y deja el error en logs.
 `tests/test_fronteras.py` prohíbe DDL directo sobre tablas de servicio.
 
 Grupo 1 (hecho, migraciones 002–004): asistente → schema `propietarios`.
-Grupo 2: config del panel (`petra_flags`, `campana_templates`,
-`waba_conectadas`, `petra_kapso_numeros`, `petra_contenidos`,
-`petra_media_estacion`, `template_slots`, `petra_disparadores`) → schema
-`panel`; los bots siguen leyendo por las vistas.
+Grupo 2 (hecho, migración 005 + #685): config del panel (`petra_flags`,
+`campana_templates`, `waba_conectadas`, `petra_kapso_numeros`,
+`petra_contenidos`, `petra_media_estacion`, `template_slots`,
+`petra_disparadores`) → schema `panel`; los bots siguen leyendo por las
+vistas.
+Grupo 3: las 33 tablas del bot QR → schema `qr`. Paso 1 hecho: su DDL en
+`schema.sql` usa `petra_ddl()`.
+
+Ojo con las vistas: `SELECT *` congela las columnas al crear la vista. Si
+`petra_ddl()` agrega una columna, recrea la vista de `public`. Una
+migración que agregue columnas a una tabla movida debe hacer lo mismo
+(`CREATE OR REPLACE VIEW public.<t> AS SELECT * FROM <svc>.<t>`).
 
 Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
 (pisaría trabajo en paralelo de Fabricio y no aporta hasta la Fase 4, donde
