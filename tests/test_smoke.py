@@ -22,6 +22,31 @@ def test_app_importa():
     assert app is not None
 
 
+def test_panel_server_importa():
+    """El import de app.panel_server:app (servicio panel) no debe reventar."""
+    from app.panel_server import app as panel_app
+    assert panel_app is not None
+
+
+def test_panel_server_health():
+    """GET / en panel_server devuelve service=petra-panel."""
+    from app.panel_server import app as panel_app
+    client = panel_app.test_client()
+    resp = client.get("/")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data.get("service") == "petra-panel"
+
+
+def test_panel_server_sin_webhook():
+    """El panel NO debe exponer /webhook (es del bot)."""
+    from app.panel_server import app as panel_app
+    client = panel_app.test_client()
+    resp = client.get("/webhook")
+    # 404 esperado — webhook es del bot, no del panel.
+    assert resp.status_code == 404
+
+
 def test_root_ok():
     """GET / devuelve 200 con el JSON de status."""
     from app.server import app
