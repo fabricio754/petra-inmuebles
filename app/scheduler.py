@@ -102,9 +102,13 @@ def iniciar():
     # estado real de los mensajes (red de seguridad si el webhook pierde
     # algún status event). Idempotente, barato (1 UPDATE sin filas si está
     # todo bien).
-    _scheduler.add_job(_reconciliar_bienvenidas, "interval", minutes=1,
-                       id="reconciliar_bienvenidas",
-                       max_instances=1, coalesce=True)
+    # Solo si PROPIETARIOS_ENABLED=1 (default). En el servicio petra-bot-qr
+    # se setea =0 porque ese cron vive en petra-propietarios-prod.
+    _propietarios_enabled = os.environ.get("PROPIETARIOS_ENABLED", "1") != "0"
+    if _propietarios_enabled:
+        _scheduler.add_job(_reconciliar_bienvenidas, "interval", minutes=1,
+                           id="reconciliar_bienvenidas",
+                           max_instances=1, coalesce=True)
     # Sprint 8 — control de calidad del inventario (Flujo 9) cada 6h
     _scheduler.add_job(_petra_control_calidad, "interval", hours=6,
                        id="petra_control_calidad",
@@ -211,20 +215,24 @@ def iniciar():
                        minutes=5,
                        id="petra_alertas_metricas",
                        max_instances=1, coalesce=True)
-    # Pipeline inmuebles V2: avanza inmuebles automáticamente entre etapas
-    # (nuevo → bienvenida → oferta_servicio → oferta_credito) con 3 días
-    # entre pasos. Envía plantillas vía Kapso. Pausable con
-    # PETRA_PIPELINE_INMUEBLES_PAUSADO=1.
-    _scheduler.add_job(_petra_pipeline_inmuebles_avanzar, "interval",
-                       hours=1,
-                       id="petra_pipeline_inmuebles",
-                       max_instances=1, coalesce=True)
-    # Asistente de respuestas (número de Petra en Kapso): redacta borradores
-    # para el operador y aprende de lo que él envía. Ver app/asistente.py.
-    # Se apaga con el flag asistente_borradores.
-    _scheduler.add_job(_asistente_tick, "interval", seconds=30,
-                       id="asistente_borradores",
-                       max_instances=1, coalesce=True)
+    # Pipeline inmuebles V2 y Asistente — propietarios (Kapso).
+    # Solo si PROPIETARIOS_ENABLED=1 (default). Cuando separemos el bot a
+    # petra-propietarios-prod, en petra-bot-qr se setea =0.
+    if _propietarios_enabled:
+        # Pipeline inmuebles V2: avanza inmuebles automáticamente entre etapas
+        # (nuevo → bienvenida → oferta_servicio → oferta_credito) con 3 días
+        # entre pasos. Envía plantillas vía Kapso. Pausable con
+        # PETRA_PIPELINE_INMUEBLES_PAUSADO=1.
+        _scheduler.add_job(_petra_pipeline_inmuebles_avanzar, "interval",
+                           hours=1,
+                           id="petra_pipeline_inmuebles",
+                           max_instances=1, coalesce=True)
+        # Asistente de respuestas (número de Petra en Kapso): redacta borradores
+        # para el operador y aprende de lo que él envía. Ver app/asistente.py.
+        # Se apaga con el flag asistente_borradores.
+        _scheduler.add_job(_asistente_tick, "interval", seconds=30,
+                           id="asistente_borradores",
+                           max_instances=1, coalesce=True)
     _scheduler.start()
     log.info("[Scheduler] Iniciado — healthcheck webhook_queue c/10min, drain log_mensaje spool c/10min, "
              "nudges/citas/kit/tc_queue Petra.")
@@ -1682,3 +1690,45 @@ def _asistente_tick():
         asistente.tick()
     except Exception:
         log.exception("[asistente] tick fallo")
+
+
+# ---------------------------------------------------------------------------
+# Scheduler para el servicio petra-propietarios-prod (separación bot QR vs
+# número Petra/Kapso). Solo registra los 3 crons del lado Kapso:
+#   - _reconciliar_bienvenidas      (reconcilia estado funnel con Kapso)
+#   - _petra_pipeline_inmuebles_avanzar  (envía plantillas vía Kapso)
+#   - _asistente_tick               (borradores LLM al operador)
+# Se llama desde app/propietarios_server.py; nunca desde app.server.
+# ---------------------------------------------------------------------------
+def iniciar_propietarios():
+    global _scheduler
+    db_url = os.environ.get("DATABASE_URL", "").strip()
+    if not db_url:
+        log.info("[Scheduler propietarios] Sin DATABASE_URL — no se inicia.")
+        return
+    if (os.environ.get("MODO_STAGING") or "").strip() == "1":
+        log.info("[Scheduler propietarios] MODO_STAGING=1 — no se inicia.")
+        return
+
+    from apscheduler.schedulers.background import BackgroundScheduler
+    _scheduler = BackgroundScheduler(timezone="America/Bogota")
+
+    # Solo los 3 jobs de propietarios/Kapso.
+    _scheduler.add_job(_reconciliar_bienvenidas, "interval", minutes=1,
+                       id="reconciliar_bienvenidas",
+                       max_instances=1, coalesce=True)
+    _scheduler.add_job(_petra_pipeline_inmuebles_avanzar, "interval",
+                       hours=1,
+                       id="petra_pipeline_inmuebles",
+                       max_instances=1, coalesce=True)
+    _scheduler.add_job(_asistente_tick, "interval", seconds=30,
+                       id="asistente_borradores",
+                       max_instances=1, coalesce=True)
+
+    _scheduler.start()
+    log.info("[Scheduler propietarios] Iniciado — 3 jobs (bienvenidas, "
+             "pipeline inmuebles, asistente borradores).")
+    try:
+        aplicar_horarios_al_boot()
+    except Exception:
+        log.exception("[Scheduler propietarios] aplicar_horarios_al_boot fallo (ignorable)")

@@ -100,6 +100,50 @@ def test_enable_panel_cero_no_registra_panel():
                 del sys.modules[mod]
 
 
+def test_propietarios_server_importa():
+    """El import de app.propietarios_server:app (servicio Kapso) no debe reventar."""
+    os.environ["PROPIETARIOS_ENABLED"] = "0"
+    os.environ["SCHEDULER_ENABLED"] = "0"
+    try:
+        from app.propietarios_server import app as prop_app
+        assert prop_app is not None
+    finally:
+        os.environ.pop("PROPIETARIOS_ENABLED", None)
+
+
+def test_propietarios_server_health():
+    """GET / en propietarios_server devuelve service=petra-propietarios."""
+    from app.propietarios_server import app as prop_app
+    client = prop_app.test_client()
+    resp = client.get("/")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data.get("service") == "petra-propietarios"
+
+
+def test_propietarios_enabled_cero_webhook_kapso_404():
+    """Con PROPIETARIOS_ENABLED=0, app.server no debe responder /webhook/kapso."""
+    import importlib
+    import sys
+    os.environ["PROPIETARIOS_ENABLED"] = "0"
+    for mod in ("app.server", "app"):
+        if mod in sys.modules:
+            del sys.modules[mod]
+    try:
+        import app.server
+        importlib.reload(app.server)
+        client = app.server.app.test_client()
+        resp = client.post("/webhook/kapso", json={})
+        assert resp.status_code == 404, (
+            f"Con PROPIETARIOS_ENABLED=0, /webhook/kapso devolvió {resp.status_code}"
+        )
+    finally:
+        os.environ.pop("PROPIETARIOS_ENABLED", None)
+        for mod in ("app.server", "app"):
+            if mod in sys.modules:
+                del sys.modules[mod]
+
+
 def test_panel_sin_token_rechaza():
     """GET /panel/petra/v2/activos sin token debe rechazar (no 500)."""
     from app.server import app
