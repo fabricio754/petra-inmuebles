@@ -96,8 +96,18 @@ def petra_media_proxy(fname):
     return Response(r.content, status=200, headers=headers)
 
 
+_PROPIETARIOS_ENABLED = os.environ.get("PROPIETARIOS_ENABLED", "1") != "0"
+
+
 @app.route("/webhook/kapso", methods=["GET", "POST"])
 def webhook_kapso():
+    # PROPIETARIOS_ENABLED=0 → este servicio ya no atiende Kapso (lo hace
+    # petra-propietarios-prod). Devolvemos 404 para que Kapso vea que la
+    # URL vieja no responde más y el operador caiga en cuenta rápido si
+    # olvidó actualizar la URL del webhook.
+    if not _PROPIETARIOS_ENABLED:
+        from flask import abort
+        abort(404)
     """Recibe eventos de Kapso (mensajes entrantes, estados, echoes).
 
     Por ahora solo loguea el payload completo para que podamos ver el
