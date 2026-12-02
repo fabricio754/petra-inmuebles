@@ -46,6 +46,9 @@ if os.environ.get("ENABLE_PANEL", "1") != "0":
 
 from app.petra_mcp import petra_mcp_bp
 app.register_blueprint(petra_mcp_bp)
+# Registra el hook que pre-carga el caché de conjuntos al preparar el pool
+# (antes lo hacía db.py importando el bot; ahora la DB no depende del bot).
+from app.petra_visitante import router as _visitante_router  # noqa: E402,F401
 scheduler.iniciar()
 webhook_worker.iniciar()
 

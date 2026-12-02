@@ -163,22 +163,61 @@ def _asegurar_pool():
                 _pool = p
 
 
+# Hooks que corren al preparar el pool (después del schema). Los registra
+# cada módulo de negocio al importarse, así la capa DB no depende de ningún
+# bot. Ej: el bot QR registra la pre-carga del caché de conjuntos.
+_HOOKS_AL_PREPARAR = []
+
+# Id fijo del advisory lock que serializa la aplicación de schema.sql entre
+# servicios/instancias que arrancan a la vez contra la misma DB.
+_SCHEMA_LOCK_ID = 7_202_612_020
+
+
+def registrar_hook_preparar(fn):
+    """Registra `fn(conn)` para que corra al preparar el pool. Idempotente.
+
+    Si el pool ya estaba preparado, el hook no corre retroactivamente:
+    debe ser solo una optimización (ej. pre-cargar un caché)."""
+    if fn not in _HOOKS_AL_PREPARAR:
+        _HOOKS_AL_PREPARAR.append(fn)
+    return fn
+
+
+def aplica_schema():
+    """True si este servicio es el dueño del schema y debe aplicarlo.
+
+    Env `APLICAR_SCHEMA` (default "1"). Solo el bot QR lo deja en 1; el
+    panel y propietarios corren con 0 para no aplicar schema.sql los tres
+    a la vez contra la misma DB al arrancar."""
+    return (os.environ.get("APLICAR_SCHEMA") or "1").strip() != "0"
+
+
+def _correr_hooks_preparar(conn):
+    for fn in list(_HOOKS_AL_PREPARAR):
+        try:
+            fn(conn)
+        except Exception:
+            log.exception("[DB] hook al preparar falló (%s) — no crítico",
+                          getattr(fn, "__name__", fn))
+
+
 def _preparar(pool):
     with pool.connection() as conn:
+        if not aplica_schema():
+            log.info("[DB] APLICAR_SCHEMA=0 — no aplico schema.sql (otro "
+                     "servicio es el dueño).")
+            _correr_hooks_preparar(conn)
+            return
+        # Serializa con otros servicios que arranquen a la vez. Se libera
+        # al commit de esta transacción.
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK_ID,))
         with open(SCHEMA_PATH, encoding="utf-8") as f:
             conn.execute(f.read())
         _sembrar_propietarios_dummy_al_boot(conn)
         _corregir_precios_inmuebles_al_boot(conn)
         _desactivar_inmuebles_al_boot(conn)
         _agentes_viejos_a_pendiente_al_boot(conn)
-        # Pre-cargar cache de conjuntos para que la primera query del bot
-        # sea instantánea (en vez de esperar ~100ms a DB Virginia).
-        try:
-            from app.petra_visitante.router import _refrescar_conjuntos_cache
-            _refrescar_conjuntos_cache(conn)
-            log.info("[DB] cache de conjuntos pre-cargado al boot")
-        except Exception:
-            log.exception("[DB] fallo pre-cargando cache conjuntos — no crítico")
+        _correr_hooks_preparar(conn)
         ya = conn.execute("SELECT 1 FROM meta WHERE clave = 'datos_iniciales'").fetchone()
         if ya:
             return
