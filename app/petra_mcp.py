@@ -355,9 +355,9 @@ _TOOLS = [
         "description": (
             "Crea un INMUEBLE dentro de un conjunto (queda publicado y activo). "
             "Obligatorios: codigo (del conjunto) y operacion (arriendo|venta). "
-            "OJO: si se pasa propietario_telefono, el pipeline de propietarios "
-            "le manda la plantilla de bienvenida por WhatsApp en el próximo "
-            "ciclo. Si ya existe un inmueble activo igual (mismo conjunto, "
+            "El propietario_telefono NO dispara mensajes por sí solo: el "
+            "pipeline automático de propietarios está pausado y la bienvenida "
+            "se envía a mano desde el panel. Si ya existe un inmueble activo igual (mismo conjunto, "
             "nro, operación y tipo) no lo duplica: devuelve error ya_existe "
             "con su id (forzar=true para crearlo igual)."
         ),
