@@ -215,6 +215,12 @@ operativo es el mismo.
      mandato_nota, datos_pedidos_a_propietario_at, gestionado_por_petra).
    - Migración en Fase 1: crear tabla nueva, copiar datos, el cron del
      pipeline escribe en la nueva, después se borran las columnas viejas.
+   - Paso 1 hecho (migración 007): `propietarios.seguimiento` creada y
+     copiada (incluye también `datos_confirmado_at`; `gestionado_por_petra`
+     se queda en QR porque lo escribe el bot al dar de alta). Dos triggers
+     mantienen iguales la tabla nueva y las columnas viejas mientras el
+     panel siga usándolas. Paso 2: propietarios usa `seguimiento`. Paso 3
+     (Fase 2, con el panel por API): borrar triggers y columnas viejas.
 2. ✅ **`petra-social-api` sí usa la DB** (confirmado 2026-12-02): solo
    `soy_petra_social_tokens`. Entra en Fase 1 como schema `social`.
 3. **Congelamientos:** durante cada PR de Fase 0/1, el módulo que se mueve
