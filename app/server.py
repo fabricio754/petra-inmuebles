@@ -122,32 +122,6 @@ def webhook_kapso():
     except Exception:
         log.info("[kapso webhook] body=<unparseable>")
 
-    # STAGING ROUTER (mismo patrón que /webhook de Meta):
-    # Si el remitente está en petra_staging_whitelist y PETRA_STAGING_URL
-    # está configurado, forwardeamos a staging y NO procesamos en prod.
-    # Permite probar con un número real sin afectar a propietarios reales.
-    try:
-        msg = (payload or {}).get("message") or {}
-        kapso_meta = msg.get("kapso") or {}
-        direction = (kapso_meta.get("direction") or "").lower()
-        phone = None
-        if direction == "inbound":
-            phone = msg.get("from") or kapso_meta.get("from") or ""
-            if not phone:
-                conv = (payload or {}).get("conversation") or {}
-                phone = conv.get("phone_number") or conv.get("business_scoped_user_id") or ""
-        # Los mensajes del operador al número de Petra son órdenes para el
-        # asistente de borradores (botones, correcciones, comandos): se
-        # procesan siempre en prod aunque su número esté en la whitelist.
-        from app import asistente as _asis
-        if phone and not _asis.es_operador(phone):
-            from app.staging_router import redirigir_a_staging_kapso
-            if redirigir_a_staging_kapso(phone, payload):
-                log.info("[kapso webhook] fwd a STAGING tel=%s (whitelist)", phone)
-                return {"status": "forwarded-to-staging"}, 200
-    except Exception:
-        log.exception("[kapso webhook] staging-router fallo, sigo en prod")
-
     # Mapear el evento al schema interno de mensajes (INSERT o UPDATE
     # segun corresponda). No bloquea el ack a Kapso: cualquier error se
     # loguea y devolvemos 200 igual.
@@ -355,20 +329,6 @@ def receive_webhook():
                 phone, event = None, None
         except (KeyError, IndexError, TypeError):
             phone, event = None, None
-
-        # STAGING ROUTER: si el remitente está en petra_staging_whitelist
-        # y hay STAGING_FORWARD_URL configurado, reenviamos el payload a
-        # staging y NO procesamos en prod. Permite probar código nuevo
-        # con un número real sin afectar al resto de propietarios.
-        # Fire-and-forget: no bloquea la respuesta 200 a Meta.
-        if phone:
-            try:
-                from app.staging_router import redirigir_a_staging
-                if redirigir_a_staging(phone, payload):
-                    log.info("Mensaje de %s → forwardeado a STAGING (whitelist)", phone)
-                    return jsonify({"status": "forwarded-to-staging"}), 200
-            except Exception:
-                log.exception("[staging-router] fallo — fallback a procesar en prod")
 
         # TYPING INDICATOR ASAP: antes de encolar en DB disparamos los
         # 3 puntitos de "escribiendo..." en un thread. Así el usuario los

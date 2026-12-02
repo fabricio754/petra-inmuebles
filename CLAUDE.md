@@ -114,7 +114,6 @@ por panel. Extracción incremental, un PR por pedazo.
 - `tools.py` — rutas `/tools`.
 - `asistente.py` — asistente de borradores.
 - `metricas.py` — métricas.
-- `staging_router.py` — DEPRECADO (staging murió, dejar hasta limpiar).
 
 **Bot Petra (lógica del bot principal, hoy disperso):**
 - `petra.py` — rutas públicas `/petra`.
