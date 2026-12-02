@@ -141,6 +141,20 @@ por panel. Extracción incremental, un PR por pedazo.
 4. CI (pytest + evals) verde antes y después.
 5. Probar la ruta migrada en el panel real antes de borrar la ubicación vieja.
 
+## Observabilidad
+
+**Sentry (error tracking):**
+- Init en `app/server.py` leyendo `SENTRY_DSN` de env.
+- Sin `SENTRY_DSN`: queda dormido, no consume nada.
+- Con `SENTRY_DSN` seteado en Render: captura excepciones no atrapadas del Flask.
+- Env vars: `SENTRY_DSN` (requerido), `SENTRY_ENV` (default "prod"), `RENDER_GIT_COMMIT` (Render lo setea solo, Sentry lo usa como release).
+- Sample rates = 0 (solo errors, sin performance tracing) para no agotar free tier (5k events/mes).
+- Panel de errores: dashboard en sentry.io del proyecto.
+
+**Logs:**
+- Render Dashboard → servicio → tab Logs. Retención ~7 días.
+- No hay logging centralizado todavía. Si duele, agregar BetterStack o Papertrail.
+
 ## Rollback de deploys en Render
 
 Si un deploy rompe prod:
