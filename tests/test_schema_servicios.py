@@ -41,6 +41,9 @@ def test_petra_ddl_altera_la_tabla_real(movida):
             "WHERE table_schema='panel' AND table_name=%s", (movida,))]
         assert "b" in cols
         assert c.execute("SELECT to_regclass(%s)", (f"panel.{movida}_b",)).fetchone()[0]
+        # la vista de public se recreó y ve la columna nueva
+        c.execute(f"INSERT INTO public.{movida} (a, b) VALUES (1, 2)")
+        assert c.execute(f"SELECT b FROM public.{movida}").fetchone()[0] == 2
 
 
 def test_petra_ddl_tabla_inexistente_falla():

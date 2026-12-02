@@ -7,7 +7,7 @@
 -- separación, fase 1). Las tablas movidas dejan en public una VISTA, y
 -- Postgres no deja indexar ni alterar vistas. La sentencia lleva %s donde va
 -- la tabla. Ej.: SELECT petra_ddl('petra_flags', 'ALTER TABLE %s ADD COLUMN
--- IF NOT EXISTS x INT');
+-- IF NOT EXISTS x INT'). Si agrega una columna, recrea la vista de public.
 -- Para tablas de servicio, schema.sql NO debe tener ALTER TABLE/CREATE INDEX
 -- directos (lo revisa tests/test_fronteras.py). Cambios nuevos: migraciones.
 CREATE OR REPLACE FUNCTION petra_ddl(tabla TEXT, sentencia TEXT)
@@ -25,6 +25,13 @@ BEGIN
     RAISE EXCEPTION 'petra_ddl: no existe la tabla %', tabla;
   END IF;
   EXECUTE format(sentencia, real_);
+  -- La vista de public es SELECT * y congela las columnas al crearse: si se
+  -- agregó una columna, se recrea para que la vea.
+  IF sentencia ~* 'ADD\s+COLUMN' AND real_ NOT LIKE 'public.%' AND EXISTS (
+       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = tabla AND c.relkind = 'v') THEN
+    EXECUTE format('CREATE OR REPLACE VIEW public.%I AS SELECT * FROM %s', tabla, real_);
+  END IF;
 END
 $petra_ddl$;
 
@@ -141,8 +148,7 @@ CREATE TABLE IF NOT EXISTS webhook_queue (
   estado VARCHAR(20) NOT NULL DEFAULT 'pending'
     CHECK (estado IN ('pending', 'procesando', 'ok', 'error'))
 );
-CREATE INDEX IF NOT EXISTS webhook_queue_pendientes_idx
-  ON webhook_queue (recibido_at) WHERE estado = 'pending';
+SELECT petra_ddl('webhook_queue', 'CREATE INDEX IF NOT EXISTS webhook_queue_pendientes_idx ON %s (recibido_at) WHERE estado = ''pending''');
 
 -- === Piloto ElevenLabs (Massi) ============================================
 -- Esquema aislado para el agente de voz/texto en +57 300 1278631. NO toca
@@ -183,10 +189,8 @@ CREATE TABLE IF NOT EXISTS petra_edificios (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_edificios_ciudad_idx
-  ON petra_edificios (ciudad, activo);
-CREATE INDEX IF NOT EXISTS petra_edificios_qr_idx
-  ON petra_edificios (qr_slug) WHERE qr_slug IS NOT NULL;
+SELECT petra_ddl('petra_edificios', 'CREATE INDEX IF NOT EXISTS petra_edificios_ciudad_idx ON %s (ciudad, activo)');
+SELECT petra_ddl('petra_edificios', 'CREATE INDEX IF NOT EXISTS petra_edificios_qr_idx ON %s (qr_slug) WHERE qr_slug IS NOT NULL');
 
 CREATE TABLE IF NOT EXISTS petra_contactos (
   id SERIAL PRIMARY KEY,
@@ -210,8 +214,7 @@ CREATE TABLE IF NOT EXISTS petra_agente_conjuntos (
   asignado_at TIMESTAMPTZ DEFAULT NOW(),
   PRIMARY KEY (contacto_id, conjunto_id)
 );
-CREATE INDEX IF NOT EXISTS petra_agente_conjuntos_conjunto_idx
-  ON petra_agente_conjuntos (conjunto_id);
+SELECT petra_ddl('petra_agente_conjuntos', 'CREATE INDEX IF NOT EXISTS petra_agente_conjuntos_conjunto_idx ON %s (conjunto_id)');
 
 -- Fotos y videos asociados a un conjunto (y opcionalmente a un inmueble
 -- específico del conjunto). Se usan para actualizar QR, hacer contenido
@@ -238,23 +241,14 @@ CREATE TABLE IF NOT EXISTS petra_conjunto_media (
   subido_por TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_conjunto_media_conj_idx
-  ON petra_conjunto_media (conjunto_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_conjunto_media_inm_idx
-  ON petra_conjunto_media (inmueble_id)
-  WHERE inmueble_id IS NOT NULL;
+SELECT petra_ddl('petra_conjunto_media', 'CREATE INDEX IF NOT EXISTS petra_conjunto_media_conj_idx ON %s (conjunto_id, created_at DESC)');
+SELECT petra_ddl('petra_conjunto_media', 'CREATE INDEX IF NOT EXISTS petra_conjunto_media_inm_idx ON %s (inmueble_id) WHERE inmueble_id IS NOT NULL');
 
 -- Ensure CHECK constraint includes the newer tipos (idempotent).
 DO $$
 BEGIN
-  ALTER TABLE petra_conjunto_media DROP CONSTRAINT IF EXISTS petra_conjunto_media_tipo_check;
-  ALTER TABLE petra_conjunto_media ADD CONSTRAINT petra_conjunto_media_tipo_check
-    CHECK (tipo IN ('foto_conjunto','foto_inmueble','foto_agente',
-                    'video_conjunto','video_inmueble','video_agente',
-                    'libro_arriendos','libro_ventas',
-                    'qr_instalado','zonas_comunes','frente_conjunto',
-                    'inventario',
-                    'documento','otro'));
+  PERFORM petra_ddl('petra_conjunto_media', 'ALTER TABLE %s DROP CONSTRAINT IF EXISTS petra_conjunto_media_tipo_check');
+  PERFORM petra_ddl('petra_conjunto_media', 'ALTER TABLE %s ADD CONSTRAINT petra_conjunto_media_tipo_check CHECK (tipo IN (''foto_conjunto'',''foto_inmueble'',''foto_agente'', ''video_conjunto'',''video_inmueble'',''video_agente'', ''libro_arriendos'',''libro_ventas'', ''qr_instalado'',''zonas_comunes'',''frente_conjunto'', ''inventario'', ''documento'',''otro''))');
 END $$;
 
 -- Números WhatsApp conectados a Kapso que podemos usar para enviar
@@ -331,9 +325,7 @@ CREATE TABLE IF NOT EXISTS petra_conversacion_estado (
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE (contacto_id, flow_name, activa)
 );
-CREATE INDEX IF NOT EXISTS petra_conversacion_estado_activa_idx
-  ON petra_conversacion_estado (contacto_id, activa)
-  WHERE activa = TRUE;
+SELECT petra_ddl('petra_conversacion_estado', 'CREATE INDEX IF NOT EXISTS petra_conversacion_estado_activa_idx ON %s (contacto_id, activa) WHERE activa = TRUE');
 
 -- Sprint 3: búsquedas (criterios de interesado) + cola de salida + remarketing.
 
@@ -352,10 +344,8 @@ CREATE TABLE IF NOT EXISTS petra_busquedas (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_busquedas_edif_modal_idx
-  ON petra_busquedas (edificio_id, modalidad, activa) WHERE activa = TRUE;
-CREATE INDEX IF NOT EXISTS petra_busquedas_contacto_idx
-  ON petra_busquedas (contacto_id, activa);
+SELECT petra_ddl('petra_busquedas', 'CREATE INDEX IF NOT EXISTS petra_busquedas_edif_modal_idx ON %s (edificio_id, modalidad, activa) WHERE activa = TRUE');
+SELECT petra_ddl('petra_busquedas', 'CREATE INDEX IF NOT EXISTS petra_busquedas_contacto_idx ON %s (contacto_id, activa)');
 
 CREATE TABLE IF NOT EXISTS petra_outbound_queue (
   id SERIAL PRIMARY KEY,
@@ -371,10 +361,8 @@ CREATE TABLE IF NOT EXISTS petra_outbound_queue (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_outbound_queue_pendiente_idx
-  ON petra_outbound_queue (estado, created_at) WHERE estado = 'pendiente';
-CREATE INDEX IF NOT EXISTS petra_outbound_queue_contacto_idx
-  ON petra_outbound_queue (contacto_id, created_at DESC);
+SELECT petra_ddl('petra_outbound_queue', 'CREATE INDEX IF NOT EXISTS petra_outbound_queue_pendiente_idx ON %s (estado, created_at) WHERE estado = ''pendiente''');
+SELECT petra_ddl('petra_outbound_queue', 'CREATE INDEX IF NOT EXISTS petra_outbound_queue_contacto_idx ON %s (contacto_id, created_at DESC)');
 
 CREATE TABLE IF NOT EXISTS petra_remarketing_eventos (
   id SERIAL PRIMARY KEY,
@@ -386,10 +374,8 @@ CREATE TABLE IF NOT EXISTS petra_remarketing_eventos (
   resultado TEXT,
   skipped_motivo TEXT
 );
-CREATE INDEX IF NOT EXISTS petra_remarketing_eventos_regla_idx
-  ON petra_remarketing_eventos (regla, disparado_at DESC);
-CREATE INDEX IF NOT EXISTS petra_remarketing_eventos_contacto_idx
-  ON petra_remarketing_eventos (contacto_id, regla, disparado_at DESC);
+SELECT petra_ddl('petra_remarketing_eventos', 'CREATE INDEX IF NOT EXISTS petra_remarketing_eventos_regla_idx ON %s (regla, disparado_at DESC)');
+SELECT petra_ddl('petra_remarketing_eventos', 'CREATE INDEX IF NOT EXISTS petra_remarketing_eventos_contacto_idx ON %s (contacto_id, regla, disparado_at DESC)');
 
 -- Log de requests al endpoint Custom LLM. Útil para observabilidad y
 -- debugging del agente de ElevenLabs; también permite reconstruir
@@ -406,10 +392,8 @@ CREATE TABLE IF NOT EXISTS petra_llm_logs (
   error TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_llm_logs_telefono_idx
-  ON petra_llm_logs (telefono, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_llm_logs_created_idx
-  ON petra_llm_logs (created_at DESC);
+SELECT petra_ddl('petra_llm_logs', 'CREATE INDEX IF NOT EXISTS petra_llm_logs_telefono_idx ON %s (telefono, created_at DESC)');
+SELECT petra_ddl('petra_llm_logs', 'CREATE INDEX IF NOT EXISTS petra_llm_logs_created_idx ON %s (created_at DESC)');
 
 -- =============================================================================
 -- Sprint 6 — Schema completo de la plataforma Petra
@@ -441,14 +425,10 @@ CREATE TABLE IF NOT EXISTS petra_oportunidades (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_oportunidades_contacto_idx
-  ON petra_oportunidades (contacto_id, estado);
-CREATE INDEX IF NOT EXISTS petra_oportunidades_inmueble_idx
-  ON petra_oportunidades (inmueble_id) WHERE inmueble_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS petra_oportunidades_estado_idx
-  ON petra_oportunidades (estado, updated_at DESC);
-CREATE INDEX IF NOT EXISTS petra_oportunidades_tipo_idx
-  ON petra_oportunidades (tipo, estado);
+SELECT petra_ddl('petra_oportunidades', 'CREATE INDEX IF NOT EXISTS petra_oportunidades_contacto_idx ON %s (contacto_id, estado)');
+SELECT petra_ddl('petra_oportunidades', 'CREATE INDEX IF NOT EXISTS petra_oportunidades_inmueble_idx ON %s (inmueble_id) WHERE inmueble_id IS NOT NULL');
+SELECT petra_ddl('petra_oportunidades', 'CREATE INDEX IF NOT EXISTS petra_oportunidades_estado_idx ON %s (estado, updated_at DESC)');
+SELECT petra_ddl('petra_oportunidades', 'CREATE INDEX IF NOT EXISTS petra_oportunidades_tipo_idx ON %s (tipo, estado)');
 
 -- Contrato de servicio con Petra. Separado de la publicación en inventario:
 -- un propietario puede publicar sin contratar nada; para que Petra opere su
@@ -475,12 +455,9 @@ CREATE TABLE IF NOT EXISTS petra_contratos (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_contratos_contacto_idx
-  ON petra_contratos (contacto_id, estado);
-CREATE INDEX IF NOT EXISTS petra_contratos_oportunidad_idx
-  ON petra_contratos (oportunidad_id) WHERE oportunidad_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS petra_contratos_firma_tx_idx
-  ON petra_contratos (firma_proveedor_tx_id) WHERE firma_proveedor_tx_id IS NOT NULL;
+SELECT petra_ddl('petra_contratos', 'CREATE INDEX IF NOT EXISTS petra_contratos_contacto_idx ON %s (contacto_id, estado)');
+SELECT petra_ddl('petra_contratos', 'CREATE INDEX IF NOT EXISTS petra_contratos_oportunidad_idx ON %s (oportunidad_id) WHERE oportunidad_id IS NOT NULL');
+SELECT petra_ddl('petra_contratos', 'CREATE INDEX IF NOT EXISTS petra_contratos_firma_tx_idx ON %s (firma_proveedor_tx_id) WHERE firma_proveedor_tx_id IS NOT NULL');
 
 -- Visitas (comerciales y de entrega/recepción de inmueble).
 CREATE TABLE IF NOT EXISTS petra_visitas (
@@ -561,14 +538,10 @@ CREATE TABLE IF NOT EXISTS petra_comisiones (
   nota TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_comisiones_agente_idx
-  ON petra_comisiones (agente_id, estado, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_comisiones_evento_idx
-  ON petra_comisiones (evento_entidad, evento_entidad_id);
+SELECT petra_ddl('petra_comisiones', 'CREATE INDEX IF NOT EXISTS petra_comisiones_agente_idx ON %s (agente_id, estado, created_at DESC)');
+SELECT petra_ddl('petra_comisiones', 'CREATE INDEX IF NOT EXISTS petra_comisiones_evento_idx ON %s (evento_entidad, evento_entidad_id)');
 -- Evita contar dos veces el mismo evento para el mismo agente.
-CREATE UNIQUE INDEX IF NOT EXISTS petra_comisiones_unica_idx
-  ON petra_comisiones (agente_id, evento_tipo, evento_entidad, evento_entidad_id)
-  WHERE evento_entidad_id IS NOT NULL;
+SELECT petra_ddl('petra_comisiones', 'CREATE UNIQUE INDEX IF NOT EXISTS petra_comisiones_unica_idx ON %s (agente_id, evento_tipo, evento_entidad, evento_entidad_id) WHERE evento_entidad_id IS NOT NULL');
 
 -- Consentimientos del contacto. Un registro por finalidad; cuando se revoca,
 -- se guarda la fecha pero no se borra (para auditoría).
@@ -589,13 +562,10 @@ CREATE TABLE IF NOT EXISTS petra_consentimientos (
   revocado_at TIMESTAMPTZ,
   revocado_motivo TEXT
 );
-CREATE INDEX IF NOT EXISTS petra_consentimientos_contacto_idx
-  ON petra_consentimientos (contacto_id, finalidad, estado);
+SELECT petra_ddl('petra_consentimientos', 'CREATE INDEX IF NOT EXISTS petra_consentimientos_contacto_idx ON %s (contacto_id, finalidad, estado)');
 -- Un contacto solo puede tener un consentimiento OTORGADO por finalidad a la vez
 -- (los revocados se dejan en historia).
-CREATE UNIQUE INDEX IF NOT EXISTS petra_consentimientos_activo_idx
-  ON petra_consentimientos (contacto_id, finalidad)
-  WHERE estado = 'otorgado';
+SELECT petra_ddl('petra_consentimientos', 'CREATE UNIQUE INDEX IF NOT EXISTS petra_consentimientos_activo_idx ON %s (contacto_id, finalidad) WHERE estado = ''otorgado''');
 
 -- Auditoría genérica de cambios y acciones. No es un reemplazo de logs
 -- técnicos: es la bitácora de "qué pasó en el dominio". Se usa para
@@ -617,12 +587,9 @@ CREATE TABLE IF NOT EXISTS petra_auditoria_eventos (
   metadata JSONB,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_auditoria_entidad_idx
-  ON petra_auditoria_eventos (entidad_tipo, entidad_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_auditoria_actor_idx
-  ON petra_auditoria_eventos (actor_tipo, actor_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_auditoria_accion_idx
-  ON petra_auditoria_eventos (accion, created_at DESC);
+SELECT petra_ddl('petra_auditoria_eventos', 'CREATE INDEX IF NOT EXISTS petra_auditoria_entidad_idx ON %s (entidad_tipo, entidad_id, created_at DESC)');
+SELECT petra_ddl('petra_auditoria_eventos', 'CREATE INDEX IF NOT EXISTS petra_auditoria_actor_idx ON %s (actor_tipo, actor_id, created_at DESC)');
+SELECT petra_ddl('petra_auditoria_eventos', 'CREATE INDEX IF NOT EXISTS petra_auditoria_accion_idx ON %s (accion, created_at DESC)');
 
 -- Ampliar estados ricos del inmueble sin romper lo existente. Se mantiene
 -- la columna existente 'estado' en petra_inmuebles; agregamos campos
@@ -663,13 +630,9 @@ CREATE TABLE IF NOT EXISTS petra_integracion_errores (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_integ_err_pendiente_idx
-  ON petra_integracion_errores (proximo_intento_at)
-  WHERE estado = 'pendiente_retry';
-CREATE INDEX IF NOT EXISTS petra_integ_err_proveedor_idx
-  ON petra_integracion_errores (proveedor, estado, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_integ_err_dead_letter_idx
-  ON petra_integracion_errores (created_at DESC) WHERE estado = 'dead_letter';
+SELECT petra_ddl('petra_integracion_errores', 'CREATE INDEX IF NOT EXISTS petra_integ_err_pendiente_idx ON %s (proximo_intento_at) WHERE estado = ''pendiente_retry''');
+SELECT petra_ddl('petra_integracion_errores', 'CREATE INDEX IF NOT EXISTS petra_integ_err_proveedor_idx ON %s (proveedor, estado, created_at DESC)');
+SELECT petra_ddl('petra_integracion_errores', 'CREATE INDEX IF NOT EXISTS petra_integ_err_dead_letter_idx ON %s (created_at DESC) WHERE estado = ''dead_letter''');
 
 -- Hits del link público de reclutamiento (/petra/agente-link). Registra UTM
 -- + user-agent + IP para rastrear campañas sin ensuciar el mensaje de WA.
@@ -682,8 +645,7 @@ CREATE TABLE IF NOT EXISTS petra_agente_link_hits (
   ip TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_agente_link_hits_created_idx
-  ON petra_agente_link_hits (created_at DESC);
+SELECT petra_ddl('petra_agente_link_hits', 'CREATE INDEX IF NOT EXISTS petra_agente_link_hits_created_idx ON %s (created_at DESC)');
 -- Next step / próxima acción por lead
 ALTER TABLE IF EXISTS contactos ADD COLUMN IF NOT EXISTS next_step_texto TEXT;
 ALTER TABLE IF EXISTS contactos ADD COLUMN IF NOT EXISTS next_step_fecha DATE;
@@ -746,10 +708,8 @@ CREATE TABLE IF NOT EXISTS petra_autorizaciones_admin (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_autoriz_estado_idx
-  ON petra_autorizaciones_admin (estado, updated_at DESC);
-CREATE INDEX IF NOT EXISTS petra_autoriz_agente_idx
-  ON petra_autorizaciones_admin (agente_id);
+SELECT petra_ddl('petra_autorizaciones_admin', 'CREATE INDEX IF NOT EXISTS petra_autoriz_estado_idx ON %s (estado, updated_at DESC)');
+SELECT petra_ddl('petra_autorizaciones_admin', 'CREATE INDEX IF NOT EXISTS petra_autoriz_agente_idx ON %s (agente_id)');
 
 -- A4. Anuncios existentes detectados por el agente para sobrepublicar con QR
 CREATE TABLE IF NOT EXISTS petra_anuncios_detectados (
@@ -796,10 +756,8 @@ CREATE TABLE IF NOT EXISTS petra_mandatos (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_mandatos_estado_idx
-  ON petra_mandatos (estado, tipo, updated_at DESC);
-CREATE INDEX IF NOT EXISTS petra_mandatos_contacto_idx
-  ON petra_mandatos (contacto_id);
+SELECT petra_ddl('petra_mandatos', 'CREATE INDEX IF NOT EXISTS petra_mandatos_estado_idx ON %s (estado, tipo, updated_at DESC)');
+SELECT petra_ddl('petra_mandatos', 'CREATE INDEX IF NOT EXISTS petra_mandatos_contacto_idx ON %s (contacto_id)');
 
 CREATE TABLE IF NOT EXISTS petra_administraciones_arriendo (
   id              BIGSERIAL PRIMARY KEY,
@@ -818,8 +776,7 @@ CREATE TABLE IF NOT EXISTS petra_administraciones_arriendo (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_admin_arr_estado_idx
-  ON petra_administraciones_arriendo (estado, updated_at DESC);
+SELECT petra_ddl('petra_administraciones_arriendo', 'CREATE INDEX IF NOT EXISTS petra_admin_arr_estado_idx ON %s (estado, updated_at DESC)');
 
 -- =============================================================================
 -- FASE C — Interesados y cierre (ofertas, slots de visita, postulaciones)
@@ -839,8 +796,7 @@ CREATE TABLE IF NOT EXISTS petra_slots_visita (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_slots_oport_idx
-  ON petra_slots_visita (oportunidad_id, created_at DESC);
+SELECT petra_ddl('petra_slots_visita', 'CREATE INDEX IF NOT EXISTS petra_slots_oport_idx ON %s (oportunidad_id, created_at DESC)');
 
 CREATE TABLE IF NOT EXISTS petra_ofertas (
   id              BIGSERIAL PRIMARY KEY,
@@ -855,8 +811,7 @@ CREATE TABLE IF NOT EXISTS petra_ofertas (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_ofertas_oport_idx
-  ON petra_ofertas (oportunidad_id, created_at DESC);
+SELECT petra_ddl('petra_ofertas', 'CREATE INDEX IF NOT EXISTS petra_ofertas_oport_idx ON %s (oportunidad_id, created_at DESC)');
 
 CREATE TABLE IF NOT EXISTS petra_postulaciones_arriendo (
   id              BIGSERIAL PRIMARY KEY,
@@ -873,8 +828,7 @@ CREATE TABLE IF NOT EXISTS petra_postulaciones_arriendo (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_postul_estado_idx
-  ON petra_postulaciones_arriendo (estado, created_at DESC);
+SELECT petra_ddl('petra_postulaciones_arriendo', 'CREATE INDEX IF NOT EXISTS petra_postul_estado_idx ON %s (estado, created_at DESC)');
 
 -- =============================================================================
 -- FASE D — Pagos de arriendo (administración mensual)
@@ -895,8 +849,7 @@ CREATE TABLE IF NOT EXISTS petra_pagos_arriendo (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (administracion_id, mes_anio)
 );
-CREATE INDEX IF NOT EXISTS petra_pagos_arr_estado_idx
-  ON petra_pagos_arriendo (estado, mes_anio DESC);
+SELECT petra_ddl('petra_pagos_arriendo', 'CREATE INDEX IF NOT EXISTS petra_pagos_arr_estado_idx ON %s (estado, mes_anio DESC)');
 
 -- Tokens de dashboard pública (propietario / agente ven sus datos read-only)
 CREATE TABLE IF NOT EXISTS petra_dashboard_tokens (
@@ -908,8 +861,7 @@ CREATE TABLE IF NOT EXISTS petra_dashboard_tokens (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ultimo_acceso_at TIMESTAMPTZ
 );
-CREATE INDEX IF NOT EXISTS petra_dash_tokens_contacto_idx
-  ON petra_dashboard_tokens (contacto_id, rol_vista) WHERE activo = TRUE;
+SELECT petra_ddl('petra_dashboard_tokens', 'CREATE INDEX IF NOT EXISTS petra_dash_tokens_contacto_idx ON %s (contacto_id, rol_vista) WHERE activo = TRUE');
 
 -- Multi-agent: intent activo del contacto (a qué sub-agente estamos
 -- ruteando los mensajes recientes). Expira por inactividad en lectura.
@@ -950,8 +902,7 @@ CREATE TABLE IF NOT EXISTS petra_mensajes_vistos (
   telefono   TEXT,
   visto_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_mensajes_vistos_visto_idx
-  ON petra_mensajes_vistos (visto_at);
+SELECT petra_ddl('petra_mensajes_vistos', 'CREATE INDEX IF NOT EXISTS petra_mensajes_vistos_visto_idx ON %s (visto_at)');
 
 -- =============================================================================
 -- FASE A — Textos editables desde panel
@@ -972,8 +923,7 @@ CREATE TABLE IF NOT EXISTS petra_textos (
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by    TEXT
 );
-CREATE INDEX IF NOT EXISTS petra_textos_categoria_idx
-  ON petra_textos (categoria, clave);
+SELECT petra_ddl('petra_textos', 'CREATE INDEX IF NOT EXISTS petra_textos_categoria_idx ON %s (categoria, clave)');
 
 -- =============================================================================
 -- FASE E — Inventario: columnas extra en petra_inmuebles
@@ -1051,11 +1001,8 @@ CREATE TABLE IF NOT EXISTS petra_botones_estacion (
   activo          BOOLEAN NOT NULL DEFAULT TRUE,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_botones_estacion_idx
-  ON petra_botones_estacion (estado_key);
-CREATE UNIQUE INDEX IF NOT EXISTS petra_botones_estacion_override_uq
-  ON petra_botones_estacion (estado_key, boton_id)
-  WHERE tipo = 'override';
+SELECT petra_ddl('petra_botones_estacion', 'CREATE INDEX IF NOT EXISTS petra_botones_estacion_idx ON %s (estado_key)');
+SELECT petra_ddl('petra_botones_estacion', 'CREATE UNIQUE INDEX IF NOT EXISTS petra_botones_estacion_override_uq ON %s (estado_key, boton_id) WHERE tipo = ''override''');
 
 -- Cola de mensajes pendientes de procesar por tool-calling LLM.
 -- Cuando el LLM falla (API down, timeout, etc), encolamos el mensaje acá
@@ -1074,24 +1021,18 @@ CREATE TABLE IF NOT EXISTS petra_mensajes_pendientes_llm (
   resuelto_at   TIMESTAMPTZ,
   siguiente_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_mensajes_pendientes_llm_idx
-  ON petra_mensajes_pendientes_llm (estado, siguiente_at)
-  WHERE estado = 'pendiente';
-CREATE INDEX IF NOT EXISTS petra_mensajes_pendientes_llm_tel_idx
-  ON petra_mensajes_pendientes_llm (telefono, created_at DESC);
+SELECT petra_ddl('petra_mensajes_pendientes_llm', 'CREATE INDEX IF NOT EXISTS petra_mensajes_pendientes_llm_idx ON %s (estado, siguiente_at) WHERE estado = ''pendiente''');
+SELECT petra_ddl('petra_mensajes_pendientes_llm', 'CREATE INDEX IF NOT EXISTS petra_mensajes_pendientes_llm_tel_idx ON %s (telefono, created_at DESC)');
 
 -- Soft-delete y adjuntos por MENSAJE (no por estación)
 -- Cada entrada de petra_textos puede ocultarse (activo=FALSE) — el bot la
 -- saltea. Y la media/botones puede atarse a una clave específica para que
 -- el bot los mande junto a ese mensaje puntual (en lugar de "por estación").
-ALTER TABLE petra_textos
-  ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE;
+SELECT petra_ddl('petra_textos', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE');
 SELECT petra_ddl('petra_media_estacion', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS clave_texto TEXT');
-ALTER TABLE petra_botones_estacion
-  ADD COLUMN IF NOT EXISTS clave_texto TEXT;
+SELECT petra_ddl('petra_botones_estacion', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS clave_texto TEXT');
 SELECT petra_ddl('petra_media_estacion', 'CREATE INDEX IF NOT EXISTS petra_media_estacion_clave_idx ON %s (clave_texto) WHERE clave_texto IS NOT NULL');
-CREATE INDEX IF NOT EXISTS petra_botones_estacion_clave_idx
-  ON petra_botones_estacion (clave_texto) WHERE clave_texto IS NOT NULL;
+SELECT petra_ddl('petra_botones_estacion', 'CREATE INDEX IF NOT EXISTS petra_botones_estacion_clave_idx ON %s (clave_texto) WHERE clave_texto IS NOT NULL');
 
 -- Mensajes extra: textos que el bot envía ADICIONALMENTE después de un
 -- mensaje "padre". Los agrega el admin desde el panel sin tocar código.
@@ -1105,8 +1046,7 @@ CREATE TABLE IF NOT EXISTS petra_mensajes_extra (
   activo        BOOLEAN NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_mensajes_extra_parent_idx
-  ON petra_mensajes_extra (parent_clave, orden) WHERE activo = TRUE;
+SELECT petra_ddl('petra_mensajes_extra', 'CREATE INDEX IF NOT EXISTS petra_mensajes_extra_parent_idx ON %s (parent_clave, orden) WHERE activo = TRUE');
 
 -- Fix de URLs rotas: _guardar_archivo_media guardaba '/petra/media/X' pero
 -- el blueprint sirve en '/panel/petra/media/X'. Idempotente: solo toca filas
@@ -1244,10 +1184,8 @@ UPDATE petra_textos
 -- Botones custom con ACCIÓN: por defecto 'enviar_texto' (envía texto_respuesta).
 --   'disparar_boton' + payload=<ONBAG_X>: el flow procesa como si pulsaran
 --   el botón default X (ej. ONBAG_LISTO avanza al próximo día de capacitación).
-ALTER TABLE petra_botones_estacion
-  ADD COLUMN IF NOT EXISTS accion TEXT NOT NULL DEFAULT 'enviar_texto';
-ALTER TABLE petra_botones_estacion
-  ADD COLUMN IF NOT EXISTS payload TEXT;
+SELECT petra_ddl('petra_botones_estacion', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS accion TEXT NOT NULL DEFAULT ''enviar_texto''');
+SELECT petra_ddl('petra_botones_estacion', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS payload TEXT');
 
 -- Observabilidad del tool-calling.
 -- Cada turno del LLM que resulta en una llamada a tool deja una fila acá.
@@ -1269,12 +1207,9 @@ CREATE TABLE IF NOT EXISTS petra_tool_calls (
   latencia_ms    INTEGER,                -- cuánto tardó el turno LLM+tool
   modelo         TEXT                    -- claude-haiku-4-5 u otro
 );
-CREATE INDEX IF NOT EXISTS petra_tool_calls_tel_idx
-  ON petra_tool_calls (telefono, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_tool_calls_fase_idx
-  ON petra_tool_calls (fase, created_at DESC);
-CREATE INDEX IF NOT EXISTS petra_tool_calls_tool_idx
-  ON petra_tool_calls (tool_nombre, created_at DESC);
+SELECT petra_ddl('petra_tool_calls', 'CREATE INDEX IF NOT EXISTS petra_tool_calls_tel_idx ON %s (telefono, created_at DESC)');
+SELECT petra_ddl('petra_tool_calls', 'CREATE INDEX IF NOT EXISTS petra_tool_calls_fase_idx ON %s (fase, created_at DESC)');
+SELECT petra_ddl('petra_tool_calls', 'CREATE INDEX IF NOT EXISTS petra_tool_calls_tool_idx ON %s (tool_nombre, created_at DESC)');
 
 -- Nudges fase autorización: cadencia 24h → 48h → 7d (último escala a humano
 -- vía el handler de nudges.py). Idempotente (ON CONFLICT no sobrescribe).
@@ -1951,8 +1886,7 @@ CREATE TABLE IF NOT EXISTS visitante_contactos (
   inmueble_id INT NOT NULL REFERENCES inmuebles_visitante(id) ON DELETE CASCADE,
   creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_visitante_contactos_creado
-  ON visitante_contactos(creado_en DESC);
+SELECT petra_ddl('visitante_contactos', 'CREATE INDEX IF NOT EXISTS idx_visitante_contactos_creado ON %s (creado_en DESC)');
 
 -- ============================================================================
 -- 50 conjuntos dummy para imprimir QRs de prueba. Idempotentes.
@@ -2300,12 +2234,9 @@ CREATE TABLE IF NOT EXISTS petra_interesados_qr (
   actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_pi_qr_creado_en
-  ON petra_interesados_qr(creado_en DESC);
-CREATE INDEX IF NOT EXISTS idx_pi_qr_conjunto
-  ON petra_interesados_qr(conjunto_id);
-CREATE INDEX IF NOT EXISTS idx_pi_qr_tel
-  ON petra_interesados_qr(interesado_telefono);
+SELECT petra_ddl('petra_interesados_qr', 'CREATE INDEX IF NOT EXISTS idx_pi_qr_creado_en ON %s (creado_en DESC)');
+SELECT petra_ddl('petra_interesados_qr', 'CREATE INDEX IF NOT EXISTS idx_pi_qr_conjunto ON %s (conjunto_id)');
+SELECT petra_ddl('petra_interesados_qr', 'CREATE INDEX IF NOT EXISTS idx_pi_qr_tel ON %s (interesado_telefono)');
 
 -- ============================================================================
 -- One-shot: eliminar las tablas Massi y los mensajes huerfanos.
@@ -2454,10 +2385,8 @@ CREATE TABLE IF NOT EXISTS petra_paso_eventos (
   telefono TEXT,
   ambiente TEXT NOT NULL DEFAULT 'prod'
 );
-CREATE INDEX IF NOT EXISTS petra_paso_eventos_etapa_ts_idx
-  ON petra_paso_eventos(etapa, ts DESC);
-CREATE INDEX IF NOT EXISTS petra_paso_eventos_ambiente_ts_idx
-  ON petra_paso_eventos(ambiente, ts DESC);
+SELECT petra_ddl('petra_paso_eventos', 'CREATE INDEX IF NOT EXISTS petra_paso_eventos_etapa_ts_idx ON %s (etapa, ts DESC)');
+SELECT petra_ddl('petra_paso_eventos', 'CREATE INDEX IF NOT EXISTS petra_paso_eventos_ambiente_ts_idx ON %s (ambiente, ts DESC)');
 
 
 -- ============================================================================
