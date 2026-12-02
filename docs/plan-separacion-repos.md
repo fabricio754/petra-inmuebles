@@ -226,6 +226,16 @@ operativo es el mismo.
 3. **Congelamientos:** durante cada PR de Fase 0/1, el módulo que se mueve
    no recibe otros cambios (dura lo que dura ese PR).
 
+## MCP (`app/petra_mcp.py`) — decidido 2026-12-02
+
+Vive con el bot QR y lo mantiene el agente del bot QR. Todas las tablas que
+toca son del QR (`petra_contactos`, `petra_contacto_roles`,
+`conjuntos_visitante`, `qr.petra_agente_conjuntos`, `qr.petra_conjunto_media`).
+Es la puerta controlada para que un agente de Claude chat modifique datos:
+no se conecta Claude directo a Postgres (SQL libre, sin reglas de negocio,
+sin rollback). Si en el futuro necesita datos de otro servicio, los pide a
+la API interna de ese servicio (Fase 2), nunca leyendo su tabla.
+
 ## Hallazgo lateral
 
 `petra_bienvenidas_enviadas` tiene 84 filas y ~380 mil updates: el cron
