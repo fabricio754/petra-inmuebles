@@ -83,6 +83,9 @@ jobs:
           PGPASSWORD=petra psql -h localhost -U petra -d petra_test \
             -f app/schema.sql -v ON_ERROR_STOP=0 || true
 
+      - name: Aplicar migraciones versionadas (app/migraciones/)
+        run: python -m app.migraciones
+
       - name: Verificar que podemos importar la app
         run: python -c "from app.petra_agents import flow_onboarding_agente; print('import OK')"
 

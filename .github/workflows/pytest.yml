@@ -78,5 +78,8 @@ jobs:
           PGPASSWORD=petra psql -h localhost -U petra -d petra_test \
             -f app/schema.sql -v ON_ERROR_STOP=0 || true
 
+      - name: Aplicar migraciones versionadas (app/migraciones/)
+        run: python -m app.migraciones
+
       - name: Correr pytest
         run: python -m pytest tests/ -v --tb=short
