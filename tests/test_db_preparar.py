@@ -21,6 +21,10 @@ class _ConnFalsa:
                 return []
         return _R()
 
+    def transaction(self):
+        import contextlib
+        return contextlib.nullcontext()
+
     def __enter__(self):
         return self
 

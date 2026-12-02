@@ -41,3 +41,36 @@ def test_sql_usa_nombres_calificados():
                         linea = texto.count("\n", 0, m.start()) + 1
                         malos.append(f"{os.path.relpath(ruta, RAIZ)}:{linea} {t}")
     assert not malos, "Usar el nombre con schema:\n" + "\n".join(malos)
+
+
+# Tablas de servicio (ya movidas o por mover). schema.sql y el código no
+# pueden hacerles ALTER TABLE / CREATE INDEX directo: en public son vistas.
+# Usar petra_ddl() en schema.sql o db.tabla_real() en Python.
+TABLAS_DE_SERVICIO = (
+    "asistente_borradores", "asistente_guia", "asistente_ignorados",
+    "petra_flags", "campana_templates", "waba_conectadas", "petra_kapso_numeros",
+    "petra_contenidos", "petra_media_estacion", "template_slots", "petra_disparadores",
+)
+
+
+def test_sin_ddl_directo_sobre_tablas_de_servicio():
+    import re
+    malos = []
+    nombres = "|".join(TABLAS_DE_SERVICIO)
+    patron = re.compile(rf"(ALTER TABLE(?: IF EXISTS)?|\bON)\s+({nombres})\b")
+    for base, _, archivos in os.walk(os.path.join(RAIZ, "app")):
+        for nombre in archivos:
+            if not nombre.endswith((".py", ".sql")) or "migraciones" in base:
+                continue
+            ruta = os.path.join(base, nombre)
+            for i, linea in enumerate(open(ruta, encoding="utf-8"), 1):
+                sin_coment = linea.split("--")[0] if nombre.endswith(".sql") else linea
+                if "petra_ddl(" in sin_coment:
+                    continue
+                for m in patron.finditer(sin_coment):
+                    if m.group(1).strip() == "ON" and not re.search(
+                            r"INDEX|^\s*ON\b", sin_coment):
+                        continue  # ON CONFLICT / JOIN ... ON, no es DDL
+                    malos.append(f"{os.path.relpath(ruta, RAIZ)}:{i} {linea.strip()[:90]}")
+    assert not malos, ("DDL directo sobre tabla de servicio; usar petra_ddl() "
+                       "(schema.sql) o db.tabla_real() (Python):\n" + "\n".join(malos))

@@ -24,6 +24,8 @@
 - Usa `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`.
 - Los INSERTs dummy deben validar con `WHERE EXISTS (SELECT 1 FROM tabla_padre WHERE id = ...)` para tolerar eliminaciones.
 - No asumas que puedes probarlo contra DB vacía.
+- Tablas de servicio (movidas a `panel`/`propietarios`/...; en `public` son vistas): nada de `ALTER TABLE`/`CREATE INDEX` directo. Usá `SELECT petra_ddl('tabla', 'ALTER TABLE %s ...')` en schema.sql o `db.tabla_real(conn, 'tabla')` en Python. Lista en `tests/test_fronteras.py`.
+- Si `schema.sql` falla, el bot arranca igual (savepoint) y deja `[schema.sql] FALLÓ` en logs.
 
 **Si querés arreglarlo** (ordenar + agregar tablas faltantes para que funcione en DB vacía): es ~2-4h de cirugía. Hacelo en sesión dedicada, con staging, no mezclado con features.
 

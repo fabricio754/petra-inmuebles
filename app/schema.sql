@@ -2,6 +2,32 @@
 -- (app/db.py): todo es CREATE ... IF NOT EXISTS, así que es seguro
 -- correrlo cada vez.
 
+-- petra_ddl(tabla, sentencia): aplica un ALTER TABLE / CREATE INDEX sobre la
+-- tabla REAL, esté en public o en el schema de su servicio (plan de
+-- separación, fase 1). Las tablas movidas dejan en public una VISTA, y
+-- Postgres no deja indexar ni alterar vistas. La sentencia lleva %s donde va
+-- la tabla. Ej.: SELECT petra_ddl('petra_flags', 'ALTER TABLE %s ADD COLUMN
+-- IF NOT EXISTS x INT');
+-- Para tablas de servicio, schema.sql NO debe tener ALTER TABLE/CREATE INDEX
+-- directos (lo revisa tests/test_fronteras.py). Cambios nuevos: migraciones.
+CREATE OR REPLACE FUNCTION petra_ddl(tabla TEXT, sentencia TEXT)
+RETURNS VOID LANGUAGE plpgsql AS $petra_ddl$
+DECLARE
+  real_ TEXT;
+BEGIN
+  SELECT format('%I.%I', n.nspname, c.relname) INTO real_
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.relname = tabla AND c.relkind IN ('r', 'p')
+     AND n.nspname IN ('public', 'qr', 'panel', 'propietarios', 'social')
+   ORDER BY (n.nspname = 'public')
+   LIMIT 1;
+  IF real_ IS NULL THEN
+    RAISE EXCEPTION 'petra_ddl: no existe la tabla %', tabla;
+  END IF;
+  EXECUTE format(sentencia, real_);
+END
+$petra_ddl$;
+
 -- Clasificador de texto libre (ver BOT_PATTERNS en app/bot.py): cuántas veces
 -- un contacto nos escribió texto libre fuera de un flujo activo sin que
 -- matcheara ningún patrón conocido. A la 2ª vez el bot lo deriva a un asesor.
@@ -243,8 +269,7 @@ CREATE TABLE IF NOT EXISTS petra_kapso_numeros (
   activo        BOOLEAN NOT NULL DEFAULT FALSE,
   creado_en     TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS petra_kapso_numeros_activo_uno
-  ON petra_kapso_numeros ((activo)) WHERE activo;
+SELECT petra_ddl('petra_kapso_numeros', 'CREATE UNIQUE INDEX IF NOT EXISTS petra_kapso_numeros_activo_uno ON %s ((activo)) WHERE activo');
 
 CREATE TABLE IF NOT EXISTS petra_contacto_roles (
   id SERIAL PRIMARY KEY,
@@ -686,8 +711,7 @@ CREATE TABLE IF NOT EXISTS petra_contenidos (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_contenidos_tipo_idx
-  ON petra_contenidos (tipo, orden ASC) WHERE activo = TRUE;
+SELECT petra_ddl('petra_contenidos', 'CREATE INDEX IF NOT EXISTS petra_contenidos_tipo_idx ON %s (tipo, orden ASC) WHERE activo = TRUE');
 
 -- =============================================================================
 -- FASE A — Agente Petra operativo
@@ -1003,8 +1027,7 @@ CREATE TABLE IF NOT EXISTS petra_media_estacion (
   activo        BOOLEAN NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS petra_media_estacion_idx
-  ON petra_media_estacion (estado_key, orden) WHERE activo = TRUE;
+SELECT petra_ddl('petra_media_estacion', 'CREATE INDEX IF NOT EXISTS petra_media_estacion_idx ON %s (estado_key, orden) WHERE activo = TRUE');
 
 -- =============================================================================
 -- Botones personalizables por estación (editable desde el panel).
@@ -1063,12 +1086,10 @@ CREATE INDEX IF NOT EXISTS petra_mensajes_pendientes_llm_tel_idx
 -- el bot los mande junto a ese mensaje puntual (en lugar de "por estación").
 ALTER TABLE petra_textos
   ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE petra_media_estacion
-  ADD COLUMN IF NOT EXISTS clave_texto TEXT;
+SELECT petra_ddl('petra_media_estacion', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS clave_texto TEXT');
 ALTER TABLE petra_botones_estacion
   ADD COLUMN IF NOT EXISTS clave_texto TEXT;
-CREATE INDEX IF NOT EXISTS petra_media_estacion_clave_idx
-  ON petra_media_estacion (clave_texto) WHERE clave_texto IS NOT NULL;
+SELECT petra_ddl('petra_media_estacion', 'CREATE INDEX IF NOT EXISTS petra_media_estacion_clave_idx ON %s (clave_texto) WHERE clave_texto IS NOT NULL');
 CREATE INDEX IF NOT EXISTS petra_botones_estacion_clave_idx
   ON petra_botones_estacion (clave_texto) WHERE clave_texto IS NOT NULL;
 
@@ -2340,19 +2361,14 @@ CREATE TABLE IF NOT EXISTS petra_disparadores (
 
 
 -- Horario editable por disparador.
-ALTER TABLE petra_disparadores
-  ADD COLUMN IF NOT EXISTS hora INT NOT NULL DEFAULT 9;
-ALTER TABLE petra_disparadores
-  ADD COLUMN IF NOT EXISTS minuto INT NOT NULL DEFAULT 0;
-ALTER TABLE petra_disparadores
-  ADD COLUMN IF NOT EXISTS dia_semana TEXT DEFAULT NULL;  -- mon,tue,...  o NULL=diario
+SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS hora INT NOT NULL DEFAULT 9');
+SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS minuto INT NOT NULL DEFAULT 0');
+SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS dia_semana TEXT DEFAULT NULL');  -- mon,tue,...  o NULL=diario
 
 
 -- Tipo de disparador: 'cron' (hora fija) o 'delay' (minutos después de evento).
-ALTER TABLE petra_disparadores
-  ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'cron';
-ALTER TABLE petra_disparadores
-  ADD COLUMN IF NOT EXISTS delay_minutos INT DEFAULT 15;
+SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT ''cron''');
+SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS delay_minutos INT DEFAULT 15');
 
 
 -- ============================================================================
@@ -2492,11 +2508,10 @@ CREATE TABLE IF NOT EXISTS campana_templates (
   creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS campana_templates_status_idx
-  ON campana_templates(status, actualizado_en DESC);
+SELECT petra_ddl('campana_templates', 'CREATE INDEX IF NOT EXISTS campana_templates_status_idx ON %s(status, actualizado_en DESC)');
 -- Footer de template (opcional, hasta 60 chars). Separado del body para
 -- cumplir con el patrón canónico de Meta (texto chiquito en pie de página).
-ALTER TABLE campana_templates ADD COLUMN IF NOT EXISTS footer TEXT;
+SELECT petra_ddl('campana_templates', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS footer TEXT');
 
 
 -- ============================================================================
@@ -2524,10 +2539,8 @@ CREATE TABLE IF NOT EXISTS waba_conectadas (
 -- Proveedor del transport del numero: 'meta' envia directo a la Cloud API
 -- de Meta (petra_wa.send_template); 'kapso' envia via la API de Kapso
 -- (petra_kapso.send_template). Default: meta.
-ALTER TABLE waba_conectadas
-    ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'meta';
-CREATE INDEX IF NOT EXISTS waba_conectadas_waba_id_idx
-  ON waba_conectadas(waba_id);
+SELECT petra_ddl('waba_conectadas', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT ''meta''');
+SELECT petra_ddl('waba_conectadas', 'CREATE INDEX IF NOT EXISTS waba_conectadas_waba_id_idx ON %s(waba_id)');
 
 
 -- ============================================================================

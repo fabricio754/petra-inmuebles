@@ -201,6 +201,28 @@ def _correr_hooks_preparar(conn):
                           getattr(fn, "__name__", fn))
 
 
+# Schemas de servicio (plan de separación, fase 1). Ver petra_ddl en schema.sql.
+_SCHEMAS_SERVICIO = ("public", "qr", "panel", "propietarios", "social")
+
+
+def tabla_real(conn, nombre):
+    """Nombre calificado (schema.tabla) de la tabla REAL `nombre`.
+
+    Para DDL en runtime (ALTER TABLE / CREATE INDEX): las tablas movidas a
+    su schema dejan una vista en public, y Postgres no deja alterar vistas.
+    Si no la encuentra devuelve `nombre` tal cual (que falle con el error
+    normal de Postgres)."""
+    fila = conn.execute(
+        "SELECT format('%%I.%%I', n.nspname, c.relname) "
+        "  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        " WHERE c.relname = %s AND c.relkind IN ('r', 'p') "
+        "   AND n.nspname = ANY(%s) "
+        " ORDER BY (n.nspname = 'public') LIMIT 1",
+        (nombre, list(_SCHEMAS_SERVICIO)),
+    ).fetchone()
+    return fila[0] if fila else nombre
+
+
 def _preparar(pool):
     with pool.connection() as conn:
         if not aplica_schema():
@@ -211,8 +233,16 @@ def _preparar(pool):
         # Serializa con otros servicios que arranquen a la vez. Se libera
         # al commit de esta transacción.
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK_ID,))
-        with open(SCHEMA_PATH, encoding="utf-8") as f:
-            conn.execute(f.read())
+        # schema.sql (legado) dentro de un savepoint: si alguna sentencia
+        # falla, se revierte solo schema.sql y el servicio arranca igual con
+        # las tablas que ya existen (mismo criterio que las migraciones).
+        try:
+            with conn.transaction():
+                with open(SCHEMA_PATH, encoding="utf-8") as f:
+                    conn.execute(f.read())
+        except Exception:
+            log.exception("[schema.sql] FALLÓ — se revirtió; el servicio "
+                          "sigue con el schema anterior. Revisar YA.")
         # Cambios nuevos de schema: migraciones versionadas (mismo lock y
         # misma transacción que schema.sql).
         # Si una migración falla, se revierte SOLO esa parte (savepoint) y el
