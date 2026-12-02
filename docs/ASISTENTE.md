@@ -27,11 +27,14 @@ Código: `app/asistente.py`. Pruebas: `tests/test_asistente.py`. Ensayo: `script
 - Fabricio quiere explicaciones breves, en español simple, y que se le consulte antes
   de cada paso. Nada entra a `main` sin su OK.
 
-## Estado (28/11/2026)
+## Estado (02/12/2026)
 
-- Código en la rama `claude/keen-ptolemy-2u4ror`, **todavía no en `main`**.
-- Pendiente: correr el ensayo con Claude real y contarle la conclusión a Fabricio;
-  luego, con su OK, pasar a `main` (Render despliega solo).
+- En producción desde el 28/11 (servicio `petra-inmuebles-prod`, base `petra-db-prod`).
+  PRs mergeados: #653 (asistente), #655 (`ignora`), #656 (mensajes del operador no van
+  a staging; el router de staging ya se eliminó), #657 (aprendizaje mejorado y sin caché).
+- Modelo: Claude Opus 5.5 (`ASISTENTE_MODELO`). Se decidió no pasar a Sonnet 5.5 hasta
+  tener un conjunto de pruebas (ver `docs/HANDOFF_ASISTENTE.md`).
+- Traspaso completo y pendientes: `docs/HANDOFF_ASISTENTE.md`.
 
 ## Cómo correr el ensayo
 
@@ -45,7 +48,7 @@ acceso de red a `api.anthropic.com` (ya habilitado).
    su postgres -c "/usr/lib/postgresql/16/bin/initdb -D $D/data -A trust -U postgres && /usr/lib/postgresql/16/bin/pg_ctl -D $D/data -o '-p 55432 -k /tmp' -l $D/log start"
    psql -h /tmp -p 55432 -U postgres -c "create database t"
    ```
-2. Exportar (solo lectura, con el MCP de Render, base `massi-db`) las conversaciones
+2. Exportar (solo lectura, con el MCP de Render, base `petra-db-prod`) las conversaciones
    de Kapso donde Fabricio respondió a mano → `mensajes.json`:
    ```sql
    SELECT json_agg(r ORDER BY r.id) FROM (
@@ -64,7 +67,10 @@ acceso de red a `api.anthropic.com` (ya habilitado).
    y `datos.json` con `{"conjuntos": [...], "inmuebles": [...], "contactos": [...]}` de
    esos teléfonos (tablas `conjuntos_visitante`, `inmuebles_visitante`, `petra_contactos`).
    Guardar ambos en el scratchpad (tienen datos personales: no se suben al repo).
-3. Correr:
+   Nota: `app/schema.sql` no corre de una vez sobre una base vacía (ver `CLAUDE.md`).
+   Para el ensayo: crear antes `CREATE TABLE contactos (telefono varchar(150))` y
+   aplicar el archivo con psql dos veces. No modificar el archivo del repo por esto.
+3. Correr (el modelo se elige con `ASISTENTE_MODELO`):
    ```bash
    python scripts/ensayo_asistente.py --mensajes mensajes.json --datos datos.json \
      --db "postgresql://postgres@/t?host=/tmp&port=55432" --salida ensayo.md --aprender
