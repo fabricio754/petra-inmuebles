@@ -63,25 +63,27 @@ Si alguna vez resucitamos staging (ver sección de abajo), **asegurarse** de que
 
 El proyecto ya tiene un sistema de feature flags DB-driven. **No inventes uno nuevo con env vars.**
 
-- Función: `_flag(nombre, default=False)` en `app/petra_panel.py:10657`.
+- Implementación: `app/panel/flags.py` (`flag()`, `cache_bust()`).
 - Cachea 30 segundos para no hammer DB.
 - Tabla: `petra_flags` (columnas: nombre, activo, categoria, descripcion, updated_at).
 - UI: `/panel/petra/flags` en el panel admin — toggle con PIN.
 
 **Uso típico desde cualquier módulo:**
 ```python
-from app.petra_panel import _flag
-if _flag("nuevo_flujo_anunciantes"):
+from app.panel.flags import flag
+if flag("nuevo_flujo_anunciantes"):
     # código nuevo
 else:
     # código viejo
 ```
 
+(El import viejo `from app.petra_panel import _flag` sigue funcionando por re-export, pero preferí el nuevo.)
+
 **Para agregar un flag nuevo:**
 1. `INSERT INTO petra_flags (nombre, activo, categoria, descripcion) VALUES (...)` en una migración, O
-2. Usarlo directo con `_flag("X", default=False)` — si no existe en DB, devuelve el default.
+2. Usarlo directo con `flag("X", default=False)` — si no existe en DB, devuelve el default.
 
-Después de un toggle manual en DB, llamar `_flags_cache_bust()` o esperar 30s.
+Después de un toggle manual en DB, llamar `cache_bust()` o esperar 30s.
 
 ## Si querés resucitar staging
 
