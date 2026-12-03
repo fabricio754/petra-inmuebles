@@ -909,10 +909,12 @@ def contenido_eliminar(cid):
 # =============================================================================
 
 
-def _home(tab, ok=True, **extra):
+def _home(tab, ok=True, flash=None, **extra):
     """Vuelve al tab del panel; si el bot no aceptó el cambio, flash=error_bot."""
     if not ok:
         extra["flash"] = "error_bot"
+    elif flash:
+        extra["flash"] = flash
     return redirect(url_for("petra_panel.panel_home", tab=tab,
                             token=request.form.get("token", ""), **extra))
 
@@ -1387,110 +1389,87 @@ def accion_agente_revertir_cap(cid):
 # FASE A — Textos editables desde panel
 # =============================================================================
 
+def _sim_redirect(preset, flash=None, ok=True):
+    return redirect(url_for("petra_panel.panel_home", tab="simulador",
+                            token=request.form.get("token", ""), preset=preset,
+                            flash=flash if ok else "error_bot"))
+
+
 @petra_panel_bp.post("/textos/upsert")
 def textos_upsert():
-    """Crea o actualiza un texto editable del bot."""
+    """Crea o actualiza un texto editable del bot (lo guarda el bot)."""
     _check_token()
-    token = request.form.get("token", "")
     clave = (request.form.get("clave") or "").strip()
     contenido = request.form.get("contenido") or ""
-    descripcion = request.form.get("descripcion") or None
-    categoria = (request.form.get("categoria") or "otro").strip()
-    variables_raw = (request.form.get("variables") or "").strip()
-    variables = [v.strip() for v in variables_raw.split(",") if v.strip()]
     if not clave or not contenido:
         abort(400, "clave y contenido son obligatorios")
-    from app.petra_agents import textos as _textos_mod
-    ok = _textos_mod.upsert_texto(
-        clave=clave, contenido=contenido, descripcion=descripcion,
-        variables=variables, categoria=categoria, updated_by="panel",
-    )
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="textos", token=token,
-        flash=("texto_guardado" if ok else "texto_error"),
-    ))
+    variables_raw = (request.form.get("variables") or "").strip()
+    ok = _qr_ok("/textos", {
+        "clave": clave, "contenido": contenido,
+        "descripcion": request.form.get("descripcion") or None,
+        "categoria": (request.form.get("categoria") or "otro").strip(),
+        "variables": [v.strip() for v in variables_raw.split(",") if v.strip()],
+    })
+    return redirect(url_for("petra_panel.panel_home", tab="textos",
+                            token=request.form.get("token", ""),
+                            flash=("texto_guardado" if ok else "texto_error")))
 
 
 @petra_panel_bp.post("/textos/eliminar")
 def textos_eliminar():
     """Borra una clave. El flow volverá a usar su fallback hardcodeado."""
     _check_token()
-    token = request.form.get("token", "")
     clave = (request.form.get("clave") or "").strip()
     if not clave:
         abort(400)
-    from app.petra_agents import textos as _textos_mod
-    _textos_mod.eliminar_texto(clave)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="textos", token=token,
-        flash="texto_eliminado",
-    ))
+    return _home("textos", _qr_ok("/textos/eliminar", {"clave": clave}),
+                 "texto_eliminado")
 
 
 @petra_panel_bp.post("/textos/toggle_activo")
 def textos_toggle_activo():
-    """Oculta (activo=false) o re-activa un mensaje. Más suave que eliminar
-    porque la config queda guardada."""
+    """Oculta (activo=false) o re-activa un mensaje."""
     _check_token()
-    token = request.form.get("token", "")
     clave = (request.form.get("clave") or "").strip()
     activo = request.form.get("activo", "0") in ("1", "true", "on")
-    preset = (request.form.get("preset") or "").strip()
     if not clave:
         abort(400)
-    from app.petra_agents import textos as _textos_mod
-    _textos_mod.set_activo(clave, activo)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=preset,
-        flash=("texto_activado" if activo else "texto_ocultado"),
-    ))
+    ok = _qr_ok("/textos/activo", {"clave": clave, "activo": activo})
+    return _sim_redirect((request.form.get("preset") or "").strip(),
+                         "texto_activado" if activo else "texto_ocultado", ok)
 
 
 @petra_panel_bp.post("/mensajes_extra/crear")
 def mensajes_extra_crear():
     """Agrega un mensaje extra que el bot envía DESPUÉS del mensaje padre."""
     _check_token()
-    token = request.form.get("token", "")
-    parent_clave = (request.form.get("parent_clave") or "").strip()
-    contenido = (request.form.get("contenido") or "").strip()
-    preset = (request.form.get("preset") or "").strip()
-    from app.petra_agents import mensajes_extra as _mex
-    try:
-        _mex.crear(parent_clave, contenido)
-    except ValueError as e:
-        abort(400, str(e))
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=preset, flash="extra_agregado",
-    ))
+    cuerpo, status = _qr_api("/mensajes-extra", {
+        "parent_clave": (request.form.get("parent_clave") or "").strip(),
+        "contenido": (request.form.get("contenido") or "").strip()})
+    if status == 400:
+        abort(400, cuerpo.get("error"))
+    return _sim_redirect((request.form.get("preset") or "").strip(),
+                         "extra_agregado", status == 200)
 
 
 @petra_panel_bp.post("/mensajes_extra/<int:mid>/eliminar")
 def mensajes_extra_eliminar(mid):
     _check_token()
-    token = request.form.get("token", "")
-    preset = (request.form.get("preset") or "").strip()
-    from app.petra_agents import mensajes_extra as _mex
-    _mex.eliminar(mid)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=preset, flash="extra_eliminado",
-    ))
+    ok = _qr_ok(f"/mensajes-extra/{mid}/eliminar")
+    return _sim_redirect((request.form.get("preset") or "").strip(),
+                         "extra_eliminado", ok)
 
 
 @petra_panel_bp.post("/textos/seed")
 def textos_seed():
     """Carga los textos baseline (idempotente: no sobrescribe lo editado)."""
     _check_token()
-    token = request.form.get("token", "")
-    forzar = request.form.get("forzar") == "1"
-    from app.petra_agents import textos as _textos_mod
-    ins, upd, omi = _textos_mod.seed_textos(forzar_sobrescribir=forzar)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="textos", token=token,
-        flash=f"seed_{ins}_{upd}_{omi}",
-    ))
+    cuerpo, status = _qr_api("/textos/seed",
+                             {"forzar": request.form.get("forzar") == "1"}, timeout=60)
+    flash = (f"seed_{cuerpo['insertados']}_{cuerpo['actualizados']}_{cuerpo['omitidos']}"
+             if status == 200 else "error_bot")
+    return redirect(url_for("petra_panel.panel_home", tab="textos",
+                            token=request.form.get("token", ""), flash=flash))
 
 
 # =============================================================================
@@ -1877,118 +1856,81 @@ def inmueble_nota(iid):
 
 @petra_panel_bp.post("/nudges/upsert")
 def nudges_upsert():
-    """Crea o actualiza una regla de nudge."""
+    """Crea o actualiza una regla de nudge (la guarda el bot)."""
     _check_token()
-    token = request.form.get("token", "")
     clave = (request.form.get("clave") or "").strip()
     estado_origen = (request.form.get("estado_origen") or "").strip()
     texto_clave = (request.form.get("texto_clave") or "").strip()
     horas = int(request.form.get("horas") or "12")
-    descripcion = (request.form.get("descripcion") or "").strip() or None
     activo = request.form.get("activo") == "on" or not request.form.get("clave_existente")
     if not clave or not estado_origen or not texto_clave or horas < 1:
         abort(400)
-    from app.petra_agents import nudges as _n
-    _n.upsert_regla(clave, estado_origen, horas, texto_clave,
-                    descripcion=descripcion, activo=activo)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="nudges", token=token,
-        flash="nudge_guardado",
-    ))
+    ok = _qr_ok("/nudges", {
+        "clave": clave, "estado_origen": estado_origen, "horas": horas,
+        "texto_clave": texto_clave, "activo": activo,
+        "descripcion": (request.form.get("descripcion") or "").strip() or None})
+    return _home("nudges", ok, "nudge_guardado")
 
 
 @petra_panel_bp.post("/nudges/<clave>/toggle")
 def nudges_toggle(clave):
     _check_token()
-    token = request.form.get("token", "")
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            "UPDATE petra_nudges SET activo = NOT activo, updated_at=NOW() "
-            "WHERE clave=%s", (clave,),
-        )
+    ok = _qr_ok(f"/nudges/{clave}/alternar")
+    flash = "nudge_toggled" if ok else "error_bot"
     ref = (request.headers.get("Referer") or "")
     if "/v2/automatizaciones" in ref:
         return redirect(url_for("petra_panel.panel_v2_automatizaciones",
-                                token=token, flash="nudge_toggled"))
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="nudges", token=token,
-        flash="nudge_toggled",
-    ))
+                                token=request.form.get("token", ""), flash=flash))
+    return _home("nudges", ok, flash)
 
 
 @petra_panel_bp.post("/nudges/<clave>/eliminar")
 def nudges_eliminar(clave):
     _check_token()
-    token = request.form.get("token", "")
-    from app.petra_agents import nudges as _n
-    _n.eliminar_regla(clave)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="nudges", token=token,
-        flash="nudge_eliminado",
-    ))
+    return _home("nudges", _qr_ok(f"/nudges/{clave}/eliminar"), "nudge_eliminado")
 
 
 @petra_panel_bp.post("/nudges/seed")
 def nudges_seed():
     """Carga las reglas base. Idempotente."""
     _check_token()
-    token = request.form.get("token", "")
-    forzar = request.form.get("forzar") == "1"
-    from app.petra_agents import nudges as _n
-    ins, upd, omi = _n.seed_reglas(forzar=forzar)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="nudges", token=token,
-        flash=f"nudges_seed_{ins}_{upd}_{omi}",
-    ))
+    cuerpo, status = _qr_api("/nudges/seed", {"forzar": request.form.get("forzar") == "1"})
+    ok = status == 200
+    return _home("nudges", ok, ok and (f"nudges_seed_{cuerpo['insertados']}_"
+                                       f"{cuerpo['actualizados']}_{cuerpo['omitidos']}"))
 
 
 @petra_panel_bp.post("/nudges/evaluar_ahora")
 def nudges_evaluar_ahora():
     """Dispara la evaluación de nudges manualmente (bypass del cron)."""
     _check_token()
-    token = request.form.get("token", "")
-    from app.petra_agents import nudges as _n
-    try:
-        reglas, enviados = _n.evaluar_y_enviar()
-        flash = f"nudges_evaluado_{reglas}_{enviados}"
-    except Exception:
-        flash = "nudges_evaluacion_error"
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="nudges", token=token, flash=flash,
-    ))
+    cuerpo, status = _qr_api("/nudges/evaluar", {"tipo": "reglas"}, timeout=120)
+    flash = (f"nudges_evaluado_{cuerpo['reglas']}_{cuerpo['enviados']}"
+             if status == 200 else "nudges_evaluacion_error")
+    return _home("nudges", True, flash)
 
 
 # =============================================================================
-# Simulador — probar flujo sin WhatsApp real
+# Simulador — probar flujo sin WhatsApp real (corre en el bot)
 # =============================================================================
 
 @petra_panel_bp.post("/simulador/reset")
 def simulador_reset():
     """Resetea el contacto SIM al preset elegido."""
     _check_token()
-    token = request.form.get("token", "")
     preset = (request.form.get("preset") or "nuevo").strip()
-    from app.petra_agents import simulador as _sim
-    _sim.reset(preset)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=preset, flash="sim_reset",
-    ))
+    ok = _qr_ok("/simulador/reset", {"preset": preset})
+    return _sim_redirect(preset, "sim_reset", ok)
 
 
 @petra_panel_bp.post("/simulador/send")
 def simulador_send():
-    """Envía input al simulador (texto o botón). Reutiliza el router real."""
+    """Envía input al simulador (texto o botón). Usa el router real del bot."""
     _check_token()
-    token = request.form.get("token", "")
-    texto = request.form.get("texto") or ""
-    button_id = request.form.get("button_id") or None
-    preset = request.form.get("preset") or ""
-    from app.petra_agents import simulador as _sim
-    _sim.tick(texto=texto, button_id=button_id)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token, preset=preset,
-    ))
+    _, status = _qr_api("/simulador/tick", {
+        "texto": request.form.get("texto") or "",
+        "button_id": request.form.get("button_id") or None}, timeout=60)
+    return _sim_redirect(request.form.get("preset") or "", None, status == 200)
 
 
 # =============================================================================
@@ -2066,58 +2008,42 @@ def botones_custom_crear():
     """Agrega un botón custom a una estación (cuando el agente lo pulsa,
     el bot responde con `texto_respuesta` y se queda en el mismo estado)."""
     _check_token()
-    token = request.form.get("token", "")
     estado_key = (request.form.get("estado_key") or "").strip()
-    clave_texto = (request.form.get("clave_texto") or "").strip() or None
-    titulo = (request.form.get("titulo") or "").strip()
-    texto_respuesta = (request.form.get("texto_respuesta") or "").strip()
-    accion = (request.form.get("accion") or "enviar_texto").strip()
-    payload = (request.form.get("payload") or "").strip() or None
-    from app.petra_agents import botones_estacion as _b_est
-    try:
-        _b_est.crear_custom(estado_key, titulo, texto_respuesta,
-                            clave_texto=clave_texto,
-                            accion=accion, payload=payload)
-    except ValueError as e:
-        abort(400, str(e))
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=estado_key, flash="boton_agregado",
-    ))
+    cuerpo, status = _qr_api("/botones", {
+        "estado_key": estado_key,
+        "clave_texto": (request.form.get("clave_texto") or "").strip() or None,
+        "titulo": (request.form.get("titulo") or "").strip(),
+        "texto_respuesta": (request.form.get("texto_respuesta") or "").strip(),
+        "accion": (request.form.get("accion") or "enviar_texto").strip(),
+        "payload": (request.form.get("payload") or "").strip() or None})
+    if status == 400:
+        abort(400, cuerpo.get("error"))
+    return _sim_redirect(estado_key, "boton_agregado", status == 200)
 
 
 @petra_panel_bp.post("/botones_estacion/<int:bid>/eliminar")
 def botones_eliminar(bid):
     """Borra una regla (custom o override)."""
     _check_token()
-    token = request.form.get("token", "")
-    estado_key = (request.form.get("estado_key") or "").strip()
-    from app.petra_agents import botones_estacion as _b_est
-    _b_est.eliminar(bid)
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=estado_key, flash="boton_eliminado",
-    ))
+    ok = _qr_ok(f"/botones/{bid}/eliminar")
+    return _sim_redirect((request.form.get("estado_key") or "").strip(),
+                         "boton_eliminado", ok)
 
 
 @petra_panel_bp.post("/botones_estacion/override")
 def botones_override_toggle():
     """Oculta o desoculta un botón default."""
     _check_token()
-    token = request.form.get("token", "")
     estado_key = (request.form.get("estado_key") or "").strip()
-    boton_id = (request.form.get("boton_id") or "").strip()
     ocultar = request.form.get("ocultar", "0") in ("1", "true", "on")
-    from app.petra_agents import botones_estacion as _b_est
-    try:
-        _b_est.toggle_override(estado_key, boton_id, ocultar)
-    except ValueError as e:
-        abort(400, str(e))
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="simulador", token=token,
-        preset=estado_key,
-        flash=("boton_ocultado" if ocultar else "boton_restaurado"),
-    ))
+    cuerpo, status = _qr_api("/botones/override", {
+        "estado_key": estado_key, "ocultar": ocultar,
+        "boton_id": (request.form.get("boton_id") or "").strip()})
+    if status == 400:
+        abort(400, cuerpo.get("error"))
+    return _sim_redirect(estado_key,
+                         "boton_ocultado" if ocultar else "boton_restaurado",
+                         status == 200)
 
 
 # =============================================================================
@@ -2380,14 +2306,10 @@ def admin_run_evals():
 def admin_briefing_valentina():
     """Dispara el briefing diario a Valentina ahora, sin esperar al cron 8am."""
     _check_token()
-    try:
-        from app.scheduler import _petra_briefing_valentina
-        _petra_briefing_valentina()
+    cuerpo, status = _qr_api("/briefing-valentina", timeout=120)
+    if status == 200:
         return "OK ✅ Briefing enviado a VALENTINA_PHONE.", 200
-    except Exception as e:
-        import traceback
-        return (f"❌ Error: {type(e).__name__}: {e}\n{traceback.format_exc()}",
-                500)
+    return f"❌ Error del bot ({status}): {cuerpo}", 502
 
 
 @petra_panel_bp.get("/_admin/enviar-plantilla-volvemos")
@@ -2631,114 +2553,67 @@ def admin_enviar_pregunta_reactivacion():
 
 @petra_panel_bp.get("/_admin/nudges-run")
 def admin_nudges_run():
-    """Dispara la evaluación de todos los nudges manualmente, sin esperar
-    al cron. Usa el panel token. Devuelve resumen de reglas evaluadas +
-    nudges enviados.
-    NO borra NI modifica agentes — solo envía mensajes de nudge a las que
-    cumplan la condición de tiempo + estado.
-
-    Antes de evaluar, carga las reglas default si la tabla está vacía
-    (idempotente). Esto garantiza que funcione aunque nadie haya ido
-    manualmente al panel a sembrarlas."""
+    """Dispara la evaluación de todos los nudges ya (siembra antes las reglas
+    default si faltan). Solo manda nudges; no cambia agentes."""
     _check_token()
-    from app.petra_agents import nudges as _n
-    try:
-        ins, upd, omi = _n.seed_reglas(forzar=False)
-        reglas, enviados = _n.evaluar_y_enviar()
-        return (f"OK ✅ Reglas seed: {ins} nuevas, {upd} actualizadas, {omi} ya existían.\n"
-                f"Nudges evaluados: {reglas} reglas activas → "
-                f"{enviados} mensajes enviados a agentes paradas.\n"
-                f"Revisá /panel/petra/tool-calls o los logs de Render "
-                f"para ver el detalle."), 200
-    except Exception as e:
-        import traceback
-        return f"❌ Error: {type(e).__name__}: {e}\n{traceback.format_exc()}", 500
+    c, status = _qr_api("/nudges/evaluar", {"tipo": "reglas", "seed": True}, timeout=120)
+    if status != 200:
+        return f"❌ Error del bot ({status}): {c}", 502
+    sd = c.get("seed") or {}
+    return (f"OK ✅ Reglas seed: {sd.get('insertados')} nuevas, {sd.get('actualizados')} "
+            f"actualizadas, {sd.get('omitidos')} ya existían.\n"
+            f"Nudges evaluados: {c['reglas']} reglas activas → "
+            f"{c['enviados']} mensajes enviados a agentes paradas.\n"
+            f"Revisá /panel/petra/tool-calls o los logs de Render "
+            f"para ver el detalle."), 200
+
 
 
 @petra_panel_bp.post("/_admin/recordatorios-auto-run")
 def admin_recordatorios_auto_run():
-    """Dispara manualmente la pasada de recordatorios automáticos del paso
-    actual (equivalente al 📣 Recordar del panel para cada agente atascada
-    >72h sin OUT reciente). El cron corre cada 4h; este endpoint es para
-    forzar una pasada ad-hoc. POST only, respeta la ventana horaria por
-    default; pasá ?forzar=1 para ignorarla."""
+    """Fuerza una pasada de recordatorios automáticos (el cron corre cada 4h).
+    Respeta la ventana horaria; ?forzar=1 la ignora."""
     _check_token()
-    from app.petra_agents import nudges as _n
     forzar = (request.args.get("forzar") or "").lower() in ("1", "true", "yes")
-    try:
-        candidatas, enviados = _n.evaluar_recordatorios_automaticos(
-            forzar_horario=forzar)
-        return (f"OK ✅ Recordatorios automáticos: {candidatas} candidatas "
-                f"evaluadas → {enviados} enviados.\n"
-                f"(Las no-enviadas están en cooldown 72h, o el bot ya les habló "
-                f"en últimas 48h, o estamos fuera de horario laboral — "
-                f"usá ?forzar=1 para ignorar el horario.)"), 200
-    except Exception as e:
-        import traceback
-        return (f"❌ Error: {type(e).__name__}: {e}\n{traceback.format_exc()}",
-                500)
+    c, status = _qr_api("/nudges/evaluar",
+                        {"tipo": "recordatorios", "forzar_horario": forzar}, timeout=120)
+    if status != 200:
+        return f"❌ Error del bot ({status}): {c}", 502
+    return (f"OK ✅ Recordatorios automáticos: {c['candidatas']} candidatas "
+            f"evaluadas → {c['enviados']} enviados.\n"
+            f"(Las no-enviadas están en cooldown 72h, o el bot ya les habló "
+            f"en últimas 48h, o estamos fuera de horario laboral — "
+            f"usá ?forzar=1 para ignorar el horario.)"), 200
+
 
 
 @petra_panel_bp.get("/_admin/enviar-nudge")
 def admin_enviar_nudge_manual():
-    """Envía UN nudge específico a UN teléfono, sin importar hace cuánto
-    está en ese estado ni si ya lo recibió antes. Útil para probar que
-    el envío funciona desde una agente puntual.
-
-    Query params:
-      - tel: teléfono (ej. 573227057375)
-      - clave: clave del nudge (ej. kit_enviado_72h). Si no se pasa, usa
-               la clave default del estado actual de la agente.
-    NO toca el flag nudges_enviados — es puramente para test."""
+    """Envía UN nudge a UNA agente (prueba; no marca dedup).
+    ?tel=<telefono>&clave=<opcional: si falta, la del estado actual>."""
     _check_token()
     tel = (request.args.get("tel") or "").strip().lstrip("+").replace(" ", "")
-    clave_pedida = (request.args.get("clave") or "").strip()
     if not tel or not tel.isdigit():
         return "Falta ?tel=<telefono> (solo dígitos)", 400
-    from app.petra_agents import nudges as _n
-    from app.petra_agents.textos import t as _t
-    from app import petra_wa, db as _db2
-    try:
-        with _db2._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "SELECT c.id, c.nombre, r.metadata->>'estado_agente' "
-                "FROM petra_contactos c "
-                "JOIN petra_contacto_roles r ON r.contacto_id=c.id "
-                "AND r.rol='agente_petra' "
-                "WHERE c.telefono=%s", (tel,)
-            ).fetchone()
-        if not row:
-            return f"Sin agente con telefono={tel}", 404
-        cid, nombre, estado = row
-        # Busco la regla: si no se pidió clave específica, uso la más
-        # chica (menor horas) para el estado actual.
-        reglas = [r for r in _n.listar_reglas(solo_activas=True)
-                  if (clave_pedida and r["clave"] == clave_pedida)
-                  or (not clave_pedida and r["estado_origen"] == estado)]
-        if not reglas:
-            return (f"Sin regla de nudge para estado={estado} / clave={clave_pedida or '(auto)'}. "
-                    f"Reglas disponibles: {[r['clave'] for r in _n.listar_reglas(solo_activas=True)]}"), 404
-        reglas.sort(key=lambda r: int(r.get("horas_sin_avanzar") or 0))
-        regla = reglas[0]
-        texto = _t(
-            regla["texto_clave"],
-            fallback=f"[nudge {regla['clave']} — texto no cargado]",
-            nombre=(nombre or "").split()[0] if nombre else "",
-        )
-        petra_wa.send_text(tel, texto)
-        return (f"OK ✅ Nudge '{regla['clave']}' enviado manualmente a tel={tel} "
-                f"(estado actual: {estado}). NO se marcó dedup — el próximo "
-                f"run del cron también se lo puede volver a mandar."), 200
-    except Exception as e:
-        import traceback
-        return f"❌ Error: {type(e).__name__}: {e}\n{traceback.format_exc()}", 500
+    c, status = _qr_api("/nudges/enviar-manual",
+                        {"telefono": tel, "clave": (request.args.get("clave") or "").strip()})
+    if status == 404:
+        if c.get("error") == "sin_regla":
+            return (f"Sin regla de nudge para estado={c.get('estado')}. "
+                    f"Reglas disponibles: {c.get('disponibles')}"), 404
+        return f"Sin agente con telefono={tel}", 404
+    if status != 200:
+        return f"❌ Error del bot ({status}): {c}", 502
+    return (f"OK ✅ Nudge '{c['clave']}' enviado manualmente a tel={tel} "
+            f"(estado actual: {c['estado']}). NO se marcó dedup — el próximo "
+            f"run del cron también se lo puede volver a mandar."), 200
+
 
 
 @petra_panel_bp.get("/_admin/reset-agente")
 def admin_reset_agente_por_tel():
-    """Elimina el rol agente_petra + progreso de un contacto por teléfono.
-    Usa el panel token como auth (mismo mecanismo que el resto del panel).
-    Útil para re-probar flujos desde cero sin tener que navegar la UI."""
+    """Quita el rol agente_petra + progreso de un contacto por teléfono y
+    cierra su sesión de chat (lo hace el bot). Para re-probar flujos."""
     _check_token()
     tel = (request.args.get("tel") or "").strip().lstrip("+").replace(" ", "")
     if not tel or not tel.isdigit():
@@ -2747,40 +2622,14 @@ def admin_reset_agente_por_tel():
         row = conn.execute(
             "SELECT id FROM petra_contactos WHERE telefono=%s", (tel,)
         ).fetchone()
-        if not row:
-            return f"Sin contacto con telefono={tel}", 404
-        cid = row[0]
-        n_rol = conn.execute(
-            "DELETE FROM petra_contacto_roles "
-            "WHERE contacto_id=%s AND rol='agente_petra'",
-            (cid,),
-        ).rowcount
-        n_cap = 0
-        try:
-            n_cap = conn.execute(
-                "DELETE FROM petra_capacitacion_progreso WHERE contacto_id=%s",
-                (cid,),
-            ).rowcount
-        except Exception:
-            pass
-        n_intent = 0
-        try:
-            n_intent = conn.execute(
-                "DELETE FROM petra_intent_store WHERE telefono=%s", (tel,)
-            ).rowcount
-        except Exception:
-            pass
-        n_sess = 0
-        try:
-            n_sess = conn.execute(
-                "UPDATE petra_sesiones SET cerrado_at=NOW() "
-                "WHERE telefono=%s AND cerrado_at IS NULL", (tel,)
-            ).rowcount
-        except Exception:
-            pass
+    if not row:
+        return f"Sin contacto con telefono={tel}", 404
+    cid = row[0]
+    c, status = _qr_api(f"/agentes/{cid}/eliminar", {"cerrar_sesion": True})
+    if status != 200:
+        return f"❌ Error del bot ({status}): {c}", 502
     return (f"OK ✅ Agente reseteado — tel={tel}, cid={cid}, "
-            f"rol_eliminado={n_rol}, cap_eliminada={n_cap}, "
-            f"intent_eliminado={n_intent}, sesiones_cerradas={n_sess}. "
+            f"rol_eliminado={c.get('rol_eliminado')}. "
             f"Ya podés escribirle desde tu WhatsApp y arranca de cero."), 200
 
 

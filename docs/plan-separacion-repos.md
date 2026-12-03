@@ -225,8 +225,10 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      extra, reglas de nudges (y correrlas), botones por estación,
      simulador y briefing. Los cachés viven en el bot, así que un cambio
      se ve al instante. Solo API; el panel la usa en 2.9.
-   - Siguiente: 2.9 panel → API 2.8; después citas, petra_inmuebles, kit,
-     disparadores y lo de Kapso.
+   - ✅ 2.9: el panel usa la API 2.8 (textos, mensajes extra, nudges,
+     botones, simulador, briefing, nudges manuales y reset de agente).
+   - Siguiente: 2.10 API de kits, citas e inmuebles Petra; después
+     disparadores, smoke WhatsApp y lo de Kapso.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
