@@ -10,6 +10,7 @@ on:
       - "requirements.txt"
       - ".importlinter"
       - "docs/render-filtros.json"
+      - "contrato/**"
       - ".github/workflows/pytest.yml"
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - "requirements.txt"
       - ".importlinter"
       - "docs/render-filtros.json"
+      - "contrato/**"
       - ".github/workflows/pytest.yml"
   workflow_dispatch:
 

@@ -1,0 +1,325 @@
+{
+ "_nota": "Rutas /interno/v1 que usa el panel. Copia idéntica en petra-inmuebles, petra-propietarios y petra-panel. Para una ruta nueva: agregala primero en el repo que la sirve (su test verifica que exista), deployá, y después en petra-panel.",
+ "rutas": [
+  {
+   "servicio": "propietarios",
+   "metodo": "POST",
+   "ruta": "/plantillas/enviar"
+  },
+  {
+   "servicio": "propietarios",
+   "metodo": "POST",
+   "ruta": "/plantillas/prueba"
+  },
+  {
+   "servicio": "propietarios",
+   "metodo": "POST",
+   "ruta": "/seguimiento/1/limpiar"
+  },
+  {
+   "servicio": "propietarios",
+   "metodo": "POST",
+   "ruta": "/seguimiento/1/marcar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "DELETE",
+   "ruta": "/conjuntos/1"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "DELETE",
+   "ruta": "/inmuebles/1"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "GET",
+   "ruta": "/config/vista"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "GET",
+   "ruta": "/evals/casos"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "GET",
+   "ruta": "/scheduler/estado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "PATCH",
+   "ruta": "/conjuntos/1"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "PATCH",
+   "ruta": "/inmuebles/1"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/avanzar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/bot-pausado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/eliminar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/kit-enviado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/pedir-corregir"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/reenviar-ultimo-paso"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/1/revertir-cap"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/agentes/revertir-cap-hoy"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/anuncios/1/estado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/autorizaciones/1/estado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/botones"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/botones/1/eliminar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/botones/override"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/briefing-valentina"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/capacitacion/ejecutar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/casos/1/accion"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/citas"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/conjuntos"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/conjuntos/1/qr-paso"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/conjuntos/qr-paso-todos"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/contactos/1/responder"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/disparadores/1/ejecutar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/disparadores/1/reprogramar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/errores/1/resolver"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/evals-e2e/correr"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/evals/correr"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/inmuebles"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/inmuebles/1/alternar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/inmuebles/1/gestion-petra"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/inmuebles/eliminar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/mandatos/1/firmar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/mensajes-extra"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/mensajes-extra/1/eliminar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/nudges"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/nudges/1/alternar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/nudges/1/eliminar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/nudges/enviar-manual"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/nudges/evaluar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/nudges/seed"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/ofertas/1/responder"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/oportunidades/1/estado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/pagos/1/reportar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/petra-inmuebles/1/estado"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/petra-inmuebles/1/fotos"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/petra-inmuebles/1/notas"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/simulador/reset"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/simulador/tick"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/smoke/whatsapp"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/textos"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/textos/activo"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/textos/eliminar"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/textos/seed"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/visitas/1/estado"
+  }
+ ]
+}
