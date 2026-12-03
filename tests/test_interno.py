@@ -287,3 +287,27 @@ def test_enviar_telefono_corto_no_envia(cliente, dos_inmuebles, monkeypatch):
         "template": "t", "dedupe_conjunto": False, "espaciar": False,
         "envios": [{"inmueble_id": ids[0], "components": []}]})
     assert r.get_json()["sin_telefono"] == [ids[0]] and not k.enviados
+
+
+def test_plantilla_prueba(cliente, monkeypatch):
+    from app.propietarios import petra_kapso
+    k = _KapsoFalso()
+    monkeypatch.setattr(petra_kapso, "_is_ready", k._is_ready)
+    monkeypatch.setattr(petra_kapso, "send_template",
+                        lambda to, template_name, language: k.send_template(to, template_name, language))
+    url = "/interno/v1/plantillas/prueba"
+    assert cliente.post(url, headers=_auth(), json={"to": "x"}).status_code == 400
+    r = cliente.post(url, headers=_auth(), json={"to": "570000000123", "template": "t"})
+    assert r.status_code == 200 and k.enviados[0][:3] == ("570000000123", "t", "es_ES")
+
+
+def test_kapso_config_compartida(monkeypatch):
+    """propietarios y panel leen la misma config de Kapso (capa base)."""
+    from app import kapso_config
+    from app.propietarios import petra_kapso
+    monkeypatch.setenv("KAPSO_BASE_URL", "https://app.kapso.ai/api/meta/")
+    monkeypatch.setenv("KAPSO_API_KEY", "k")
+    monkeypatch.setattr(kapso_config, "phone_id_activo", lambda: "PN9")
+    assert kapso_config.config()[0] == kapso_config.DEFAULT_BASE_URL
+    assert petra_kapso._config() == kapso_config.config()
+    assert petra_kapso._is_ready() and kapso_config.is_ready()

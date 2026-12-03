@@ -234,8 +234,14 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      que cambiar la hora de un disparador en panel.soypetra.com no
      reprogramaba el cron del bot, y que "Salud" miraba el scheduler del
      panel (que no corre) en vez del del bot.
-   - Siguiente: 2.11 panel → API 2.10; después lo de Kapso (plantillas y
-     números) y las lecturas que todavía importan módulos del bot.
+   - ✅ 2.11: el panel usa la API 2.10 (kits, citas, inmuebles Petra,
+     disparadores, estado del scheduler, smoke WA). La config de Kapso
+     pasa a la capa base (`app/kapso_config.py`); el panel ya no importa
+     `petra_kapso`. El envío de plantilla de prueba lo hace propietarios
+     (`POST /interno/v1/plantillas/prueba`). Despliegue: propietarios a
+     mano, el panel solo.
+   - Siguiente: lecturas del panel que todavía importan módulos del bot
+     (textos, simulador, nudges en panel_home / automatizaciones).
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas

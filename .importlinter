@@ -35,6 +35,7 @@ source_modules =
     app.panel.flags
     app.petra_wa
     app.interno
+    app.kapso_config
 forbidden_modules =
     app.server
     app.scheduler

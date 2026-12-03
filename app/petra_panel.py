@@ -1558,89 +1558,17 @@ def faq_eliminar(fid):
 
 @petra_panel_bp.post("/kit/<int:cid>/marcar_enviado")
 def kit_marcar_enviado(cid):
-    """Humano confirma que el kit físico fue despachado. Dispara envío
-    del QR + video 'cómo usar' + botón 'Ya instalé el QR' por WhatsApp."""
-    import datetime as _dt
-    import json as _json
+    """Humano confirma que el kit físico fue despachado. El bot pasa la
+    agente a kit_enviado y le manda QR + video 'cómo usar' + botón."""
     _check_token()
-    token = request.form.get("token", "")
-    with _db._conexion_directa(timeout=15) as conn:
-        row = conn.execute(
-            "SELECT c.telefono, r.metadata "
-            "FROM petra_contactos c "
-            "JOIN petra_contacto_roles r "
-            "  ON r.contacto_id=c.id AND r.rol='agente_petra' "
-            "WHERE c.id=%s", (cid,),
-        ).fetchone()
-        if not row:
-            abort(404)
-        telefono, meta = row[0], (row[1] or {})
-        if meta.get("estado_agente") != "kit_pendiente":
-            return redirect(url_for(
-                "petra_panel.panel_home", tab="kits", token=token,
-                flash="kit_estado_invalido",
-            ))
-        meta["estado_agente"] = "kit_enviado"
-        meta["kit_enviado_at"] = _dt.datetime.utcnow().isoformat()
-        conn.execute(
-            "UPDATE petra_contacto_roles SET metadata=%s::jsonb, "
-            "updated_at=NOW() WHERE contacto_id=%s AND rol='agente_petra'",
-            (_json.dumps(meta), cid),
-        )
-        # QR del edificio (si está asignado). URL público (QR → WhatsApp agente)
-        qr_url = None
-        try:
-            qr_row = conn.execute(
-                "SELECT e.qr_slug FROM petra_edificios e "
-                "JOIN petra_contacto_roles r "
-                "  ON r.edificio_id = e.id AND r.contacto_id = %s "
-                "  AND r.rol = 'agente_petra' "
-                "WHERE e.qr_slug IS NOT NULL LIMIT 1",
-                (cid,),
-            ).fetchone()
-            if qr_row and qr_row[0]:
-                _base = os.environ.get("PUBLIC_BASE_URL", "https://panel.soypetra.com").rstrip("/")
-                qr_url = f"{_base}/qr/{qr_row[0]}"
-        except Exception:
-            pass
-        # Video "cómo usar QR" si está cargado
-        vid_row = conn.execute(
-            "SELECT titulo, url FROM panel.petra_contenidos "
-            "WHERE tipo='video_como_usar_qr' AND activo=TRUE "
-            "ORDER BY orden LIMIT 1"
-        ).fetchone()
-
-    # Envío fuera de la transacción
-    from app import petra_wa as _pwa
-    from app.petra_agents.textos import t as _t
-    import time as _tm
-    from app.petra_agents.flow_onboarding_agente import _sm as _sm_flow
-    _sm_flow(telefono,
-        "activacion.msg_kit_enviado",
-        fallback=(
-            "📦 *¡Tu kit ya está en camino!*\n\n"
-            "Dentro vas a encontrar tu QR + un regalito 💜. "
-            "Cuando lo recibas, instalá el QR en la cartelera del conjunto "
-            "o donde lo autorizó el administrador.\n\n"
-            "Te paso un video rápido con el paso a paso 👇"
-        ),
-    )
-    _tm.sleep(1)
-    if vid_row:
-        _pwa.send_text(telefono, f"📲 *{vid_row[0]}*\n\n{vid_row[1]}")
-        _tm.sleep(2)
-    if qr_url:
-        _pwa.send_text(telefono, f"🔗 Tu QR único: {qr_url}")
-        _tm.sleep(1)
-    _pwa.send_buttons(telefono, _t(
-        "activacion.msg_qr_boton",
-        fallback="Cuando lo tengas instalado, pulsá el botón 👇",
-    ), [{"id": "ONBAG_QR_INSTALADO", "title": "✅ Ya instalé el QR"}])
-
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="kits", token=token,
-        flash="kit_marcado_enviado",
-    ))
+    cuerpo, status = _qr_api(f"/agentes/{cid}/kit-enviado", timeout=30)
+    if status == 404:
+        abort(404)
+    if status == 400 and cuerpo.get("error") == "estado_invalido":
+        flash = "kit_estado_invalido"
+    else:
+        flash = "kit_marcado_enviado" if status == 200 else "error_bot"
+    return _home("kits", True, flash)
 
 
 # =============================================================================
@@ -1649,104 +1577,34 @@ def kit_marcar_enviado(cid):
 
 @petra_panel_bp.post("/cita/crear")
 def cita_crear():
-    """Crea una cita (petra_visitas tipo='comercial') y notifica a la
-    agente por WhatsApp con botones. Hoy se usa manualmente desde el
-    panel; mañana el flujo del interesado puede llamar al mismo endpoint
-    internamente para enganchar sin re-trabajo."""
+    """Crea una cita comercial; el bot la guarda y avisa a la agente por
+    WhatsApp con botones."""
     import datetime as _dt
     _check_token()
-    token = request.form.get("token", "")
     agente_cid = int(request.form.get("agente_cid") or 0)
     interesado_nombre = (request.form.get("interesado_nombre") or "").strip()
-    interesado_tel = (request.form.get("interesado_tel") or "").strip() or None
-    inmueble_desc = (request.form.get("inmueble_desc") or "").strip()
     fecha_hora = (request.form.get("fecha_hora") or "").strip()
-    nota = (request.form.get("nota") or "").strip() or None
     if not agente_cid or not interesado_nombre or not fecha_hora:
         abort(400, "agente, interesado y fecha son obligatorios")
     try:
-        programada_at = _dt.datetime.fromisoformat(fecha_hora)
+        _dt.datetime.fromisoformat(fecha_hora)
     except Exception:
         abort(400, "fecha inválida (formato esperado: YYYY-MM-DDTHH:MM)")
-    with _db._conexion_directa(timeout=15) as conn:
-        # Agente debe estar en estado activa
-        row = conn.execute(
-            "SELECT c.telefono, c.nombre, r.metadata->>'estado_agente' "
-            "FROM petra_contactos c "
-            "JOIN petra_contacto_roles r "
-            "  ON r.contacto_id=c.id AND r.rol='agente_petra' "
-            "WHERE c.id=%s", (agente_cid,),
-        ).fetchone()
-        if not row:
-            abort(404, "agente no encontrada")
-        agente_tel, agente_nombre, estado = row
-        if estado not in ("activa",):
-            return redirect(url_for(
-                "petra_panel.panel_home", tab="visitas", token=token,
-                flash="cita_agente_no_activa",
-            ))
-        # Interesado: crea contacto si trae tel, si no deja NULL
-        interesado_id = None
-        if interesado_tel:
-            r2 = conn.execute(
-                "INSERT INTO petra_contactos (telefono, nombre) "
-                "VALUES (%s, %s) "
-                "ON CONFLICT (telefono) DO UPDATE SET "
-                "  nombre = COALESCE(petra_contactos.nombre, EXCLUDED.nombre) "
-                "RETURNING id",
-                (interesado_tel, interesado_nombre),
-            ).fetchone()
-            interesado_id = r2[0] if r2 else None
-        # Insert visita
-        vid_row = conn.execute(
-            "INSERT INTO petra_visitas "
-            "(agente_id, interesado_id, tipo, programada_at, estado, observaciones) "
-            "VALUES (%s, %s, 'comercial', %s, 'programada', %s) "
-            "RETURNING id",
-            (agente_cid, interesado_id, programada_at,
-             (f"Inmueble: {inmueble_desc}\n" if inmueble_desc else "") + (nota or "")),
-        ).fetchone()
-        visita_id = vid_row[0]
-
-    # Notificar a la agente con botones (fuera de la transacción)
-    from app import petra_wa as _pwa
-    from app.petra_agents.textos import t as _t
-    _pwa.send_buttons(
-        agente_tel,
-        _t(
-            "citas.msg_nueva_cita",
-            fallback=(
-                "📅 *¡Nueva cita!*\n\n"
-                "👤 *Interesado:* {interesado}\n"
-                "🏠 *Inmueble:* {inmueble}\n"
-                "🕒 *Propuesta:* {cuando}\n"
-                "\n¿Podés atenderla?"
-            ),
-            interesado=interesado_nombre,
-            inmueble=inmueble_desc or "a confirmar",
-            cuando=_fmt_fecha_es(programada_at),
-        ),
-        [
-            {"id": f"ONBAG_CITA_PUEDO_{visita_id}", "title": "✅ Puedo"},
-            {"id": f"ONBAG_CITA_PROPONER_{visita_id}", "title": "📅 Proponer otro día"},
-            {"id": f"ONBAG_CITA_NO_PUEDO_{visita_id}", "title": "❌ No puedo"},
-        ],
-    )
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="visitas", token=token,
-        flash=f"cita_creada_{visita_id}",
-    ))
-
-
-def _fmt_fecha_es(dt):
-    """Formato humano colombiano para fechas."""
-    if not dt:
-        return "fecha por confirmar"
-    dias = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-    meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
-             "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-    return (f"{dias[dt.weekday()]} {dt.day} de {meses[dt.month-1]} "
-            f"a las {dt.hour:02d}:{dt.minute:02d}")
+    cuerpo, status = _qr_api("/citas", {
+        "agente_id": agente_cid, "interesado_nombre": interesado_nombre,
+        "interesado_tel": (request.form.get("interesado_tel") or "").strip() or None,
+        "inmueble_desc": (request.form.get("inmueble_desc") or "").strip(),
+        "fecha_hora": fecha_hora,
+        "nota": (request.form.get("nota") or "").strip() or None}, timeout=20)
+    if status == 404:
+        abort(404, "agente no encontrada")
+    if status == 200:
+        flash = f"cita_creada_{cuerpo.get('visita_id')}"
+    elif cuerpo.get("error") == "agente_no_activa":
+        flash = "cita_agente_no_activa"
+    else:
+        flash = "error_bot"
+    return _home("visitas", True, flash)
 
 
 # =============================================================================
@@ -1757,97 +1615,51 @@ def _fmt_fecha_es(dt):
 def inmueble_cambiar_estado(iid):
     """Cambia el estado de un inmueble (borrador → activo → cerrado)."""
     _check_token()
-    token = request.form.get("token", "")
     nuevo_estado = (request.form.get("estado") or "").strip()
     if nuevo_estado not in ("borrador", "activo", "pausado", "cerrado"):
         abort(400, "estado inválido")
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            "UPDATE petra_inmuebles SET estado=%s, updated_at=NOW(), "
-            "publicado_at = CASE WHEN %s='activo' AND publicado_at IS NULL "
-            "                    THEN NOW() ELSE publicado_at END "
-            "WHERE id=%s",
-            (nuevo_estado, nuevo_estado, iid),
-        )
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="inmuebles", token=token,
-        flash=f"inmueble_estado_{nuevo_estado}",
-    ))
+    ok = _qr_ok(f"/petra-inmuebles/{iid}/estado", {"estado": nuevo_estado})
+    return _home("inmuebles", ok, f"inmueble_estado_{nuevo_estado}")
+
+
+def _petra_inmueble_foto(iid, url, fuente, flash):
+    _, status = _qr_api(f"/petra-inmuebles/{iid}/fotos", {"url": url, "fuente": fuente})
+    if status == 404:
+        abort(404)
+    return _home("inmuebles", status == 200, flash)
 
 
 @petra_panel_bp.post("/inmueble/<int:iid>/foto_url")
 def inmueble_agregar_foto_url(iid):
     """Agrega una foto al inmueble vía URL externa (link). Para subir
     archivo local, usar POST /inmueble/<id>/foto_upload (abajo)."""
-    import json as _json
     _check_token()
-    token = request.form.get("token", "")
     url_foto = (request.form.get("url_foto") or "").strip()
     if not url_foto or not url_foto.startswith(("http://", "https://")):
         abort(400, "URL inválida")
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT fotos FROM petra_inmuebles WHERE id=%s", (iid,),
-        ).fetchone()
-        if not row:
-            abort(404)
-        fotos = list(row[0] or [])
-        fotos.append({"url": url_foto, "fuente": "panel_url"})
-        conn.execute(
-            "UPDATE petra_inmuebles SET fotos=%s::jsonb, updated_at=NOW() "
-            "WHERE id=%s", (_json.dumps(fotos), iid),
-        )
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="inmuebles", token=token,
-        flash="inmueble_foto_agregada",
-    ))
+    return _petra_inmueble_foto(iid, url_foto, "panel_url", "inmueble_foto_agregada")
 
 
 @petra_panel_bp.post("/inmueble/<int:iid>/foto_upload")
 def inmueble_subir_foto(iid):
-    """Sube un archivo de imagen local al inmueble (reutiliza media dir)."""
-    import json as _json
+    """Sube un archivo de imagen (lo guarda el panel) y el bot lo agrega."""
     _check_token()
-    token = request.form.get("token", "")
     file = request.files.get("archivo")
     if not file or not file.filename:
         abort(400, "sin archivo")
     url_servida = _guardar_archivo_media(file)
     if not url_servida:
         abort(400, "archivo inválido")
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT fotos FROM petra_inmuebles WHERE id=%s", (iid,),
-        ).fetchone()
-        if not row:
-            abort(404)
-        fotos = list(row[0] or [])
-        fotos.append({"url": url_servida, "fuente": "panel_upload"})
-        conn.execute(
-            "UPDATE petra_inmuebles SET fotos=%s::jsonb, updated_at=NOW() "
-            "WHERE id=%s", (_json.dumps(fotos), iid),
-        )
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="inmuebles", token=token,
-        flash="inmueble_foto_subida",
-    ))
+    return _petra_inmueble_foto(iid, url_servida, "panel_upload", "inmueble_foto_subida")
 
 
 @petra_panel_bp.post("/inmueble/<int:iid>/nota")
 def inmueble_nota(iid):
     """Edita el campo de notas del inmueble."""
     _check_token()
-    token = request.form.get("token", "")
-    notas = (request.form.get("notas") or "").strip() or None
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            "UPDATE petra_inmuebles SET notas=%s, updated_at=NOW() WHERE id=%s",
-            (notas, iid),
-        )
-    return redirect(url_for(
-        "petra_panel.panel_home", tab="inmuebles", token=token,
-        flash="inmueble_nota",
-    ))
+    ok = _qr_ok(f"/petra-inmuebles/{iid}/notas",
+                {"notas": (request.form.get("notas") or "").strip() or None})
+    return _home("inmuebles", ok, "inmueble_nota")
 
 
 # =============================================================================
@@ -2638,93 +2450,47 @@ def admin_reset_agente_por_tel():
 # =============================================================================
 
 
-def _buscar_agente_por_tel(tel):
-    """Devuelve (cid, meta) o (None, None). Normaliza el teléfono."""
-    import json as _json
-    tel = (tel or "").strip().lstrip("+").replace(" ", "")
-    if not tel or not tel.isdigit():
-        return None, None, None
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT c.id, r.metadata FROM petra_contactos c "
-            "JOIN petra_contacto_roles r ON r.contacto_id=c.id "
-            "AND r.rol='agente_petra' WHERE c.telefono=%s",
-            (tel,),
-        ).fetchone()
-    if not row:
-        return None, None, tel
-    cid = row[0]
-    meta = row[1]
-    if isinstance(meta, str):
-        try:
-            meta = _json.loads(meta)
-        except Exception:
-            meta = {}
-    meta = dict(meta or {})
-    return cid, meta, tel
+def _admin_kit(ruta, datos, ok_msg):
+    c, status = _qr_api(ruta, datos, timeout=20)
+    if status == 200:
+        return ok_msg, 200
+    if status == 404:
+        return f"Sin agente_petra con telefono={datos.get('telefono')!r}", 404
+    if status == 400:
+        return (f"Estado inválido: {c.get('estado')!r} "
+                f"(se esperaba kit_pendiente / kit_enviado) — {c.get('error')}"), 400
+    return f"❌ Error del bot ({status}): {c}", 502
 
 
 @petra_panel_bp.get("/_admin/kit-qr-cargado")
 def admin_kit_qr_cargado():
-    """Humano confirma: fotos del libro OK + QR cargado en el sistema.
-    Transiciona el estado del agente al sub-paso `qr_cargado` y envía
-    por WhatsApp el mensaje con el botón ONBAG_QR_CARGADO.
+    """Humano confirma: fotos del libro OK + QR cargado. El bot pasa al
+    sub-paso `qr_cargado` y manda el botón ONBAG_QR_CARGADO.
 
     Uso:
         GET /panel/petra/_admin/kit-qr-cargado?tel=<tel>&token=<PANEL_TOKEN>
     """
     _check_token()
-    cid, meta, tel = _buscar_agente_por_tel(request.args.get("tel") or "")
-    if cid is None:
-        return (f"Sin agente_petra con telefono={tel!r}", 404)
-    estado = (meta.get("estado_agente") or "").strip()
-    if estado not in ("kit_pendiente", "kit_enviado"):
-        return (f"Estado inválido para QR cargado: {estado!r} "
-                f"(se esperaba kit_pendiente / kit_enviado)", 400)
-    try:
-        from app.petra_agents import kit_v3 as _kv3
-        with _db._conexion_directa(timeout=10) as conn:
-            ok = _kv3.disparar_qr_cargado(conn, cid, tel, meta)
-    except Exception as e:
-        return f"Error disparando qr-cargado: {e!r}", 500
-    if not ok:
-        return "No se pudo disparar (estado no válido)", 400
-    return (f"OK ✅ kit-qr-cargado disparado — tel={tel}, cid={cid}, "
-            f"paso=qr_cargado. Se envió msg al chat con botón "
-            f"ONBAG_QR_CARGADO."), 200
+    tel = (request.args.get("tel") or "").strip().lstrip("+").replace(" ", "")
+    return _admin_kit("/kit/qr-cargado", {"telefono": tel},
+                      f"OK ✅ kit-qr-cargado disparado — tel={tel}, paso=qr_cargado. "
+                      f"Se envió msg al chat con botón ONBAG_QR_CARGADO.")
 
 
 @petra_panel_bp.get("/_admin/kit-guia")
 def admin_kit_guia():
-    """Humano setea el número de guía del envío del kit. Guarda
-    `meta.kit_guia`, transiciona a `guia_enviada` y manda al chat el
-    mensaje con el número de guía.
+    """Humano setea el número de guía del envío del kit; el bot lo guarda
+    en `meta.kit_guia`, pasa a `guia_enviada` y lo manda al chat.
 
     Uso:
         GET /panel/petra/_admin/kit-guia?tel=<tel>&guia=<N>&token=<TK>
-
-    Si guia= viene vacío, se usa el msg "guía te la compartimos cuando
-    esté disponible" (igual que el flow interno). Si meta.kit_guia ya
-    existía, se sobrescribe con el nuevo valor.
     """
     _check_token()
-    cid, meta, tel = _buscar_agente_por_tel(request.args.get("tel") or "")
-    if cid is None:
-        return (f"Sin agente_petra con telefono={tel!r}", 404)
+    tel = (request.args.get("tel") or "").strip().lstrip("+").replace(" ", "")
     guia = (request.args.get("guia") or "").strip()
-    estado = (meta.get("estado_agente") or "").strip()
-    if estado not in ("kit_pendiente", "kit_enviado"):
-        return (f"Estado inválido para kit-guia: {estado!r}", 400)
-    try:
-        from app.petra_agents import kit_v3 as _kv3
-        with _db._conexion_directa(timeout=10) as conn:
-            ok = _kv3.disparar_guia(conn, cid, tel, meta, guia)
-    except Exception as e:
-        return f"Error disparando kit-guia: {e!r}", 500
-    if not ok:
-        return "No se pudo disparar (estado no válido)", 400
-    return (f"OK ✅ kit-guia seteado — tel={tel}, cid={cid}, "
-            f"guia={guia!r}, paso=guia_enviada."), 200
+    return _admin_kit("/kit/guia", {"telefono": tel, "guia": guia},
+                      f"OK ✅ kit-guia seteado — tel={tel}, guia={guia!r}, "
+                      f"paso=guia_enviada.")
 
 
 # =============================================================================
@@ -4332,14 +4098,14 @@ def panel_v2_numeros_kapso_sincronizar():
     Devuelve: encontrados, nuevos, existentes, errores.
     """
     from flask import jsonify
-    from app import petra_kapso as _kapso_mod
+    from app import kapso_config as _kapso_mod
     import logging as _lg
     import requests as _rq
 
     _check_token()
 
-    k_base, k_api_key, _k_phone, k_version = _kapso_mod._config()
-    waba_id = (_kapso_mod._waba_id_activo()
+    k_base, k_api_key, _k_phone, k_version = _kapso_mod.config()
+    waba_id = (_kapso_mod.waba_id_activo()
                or (os.environ.get("KAPSO_WABA_ID") or "").strip())
     if not (k_api_key and waba_id):
         return jsonify({"error": "kapso_no_configurado"}), 500
@@ -5044,9 +4810,9 @@ def _meta_fetch_templates(force=False):
         return _META_TEMPLATES_CACHE["payload"], _META_TEMPLATES_CACHE["error"]
 
     # Lista desde la WABA activa en DB (si hay), si no la del env.
-    from app import petra_kapso as _kapso_mod
-    k_base, k_api_key, _k_phone, k_version = _kapso_mod._config()
-    waba_id = (_kapso_mod._waba_id_activo()
+    from app import kapso_config as _kapso_mod
+    k_base, k_api_key, _k_phone, k_version = _kapso_mod.config()
+    waba_id = (_kapso_mod.waba_id_activo()
                or (os.environ.get("KAPSO_WABA_ID") or "").strip())
 
     if not k_api_key:
@@ -5446,7 +5212,7 @@ def _construir_meta_components(tpl, access_token, app_id, usar_url=False):
 def panel_v2_templates_meta_eliminar():
     """Borra una template ya aprobada en Meta via Kapso proxy. Irreversible."""
     from flask import jsonify
-    from app import petra_kapso as _kapso_mod
+    from app import kapso_config as _kapso_mod
     import requests as _rq
     _check_token()
 
@@ -5455,8 +5221,8 @@ def panel_v2_templates_meta_eliminar():
     if not template_id or not name:
         return jsonify({"ok": False, "msg": "falta template_id o name"}), 400
 
-    k_base, k_api_key, _k_phone, k_version = _kapso_mod._config()
-    waba_id = (_kapso_mod._waba_id_activo()
+    k_base, k_api_key, _k_phone, k_version = _kapso_mod.config()
+    waba_id = (_kapso_mod.waba_id_activo()
                or (os.environ.get("KAPSO_WABA_ID") or "").strip())
     if not (k_api_key and waba_id):
         return jsonify({"ok": False, "msg": "kapso_no_configurado"}), 500
@@ -5498,14 +5264,14 @@ def panel_v2_templates_aprobar(tid):
     """
     _check_token()
     from flask import jsonify
-    from app import petra_kapso as _kapso_mod
+    from app import kapso_config as _kapso_mod
     import json as _json
     import requests
 
     # Las aprobaciones de templates van a la WABA activa (DB) o la del env.
     # El bot (+573001278631) no envia templates; es solo chat libre.
-    k_base, k_api_key, _k_phone, k_version = _kapso_mod._config()
-    waba_id = (_kapso_mod._waba_id_activo()
+    k_base, k_api_key, _k_phone, k_version = _kapso_mod.config()
+    waba_id = (_kapso_mod.waba_id_activo()
                or (os.environ.get("KAPSO_WABA_ID") or "").strip())
     # app_id solo se usaba para Resumable Upload de media directo a Meta;
     # ahora via Kapso NO hace falta si usamos header_url en vez de handle.
@@ -8814,12 +8580,8 @@ def visitante_disparadores_horario(disp_id):
             (valido["id"], valido["nombre"], valido["descripcion"],
              hora, minuto, dow),
         )
-    # Reprograma el job APScheduler en caliente.
-    try:
-        from app import scheduler as _sch
-        _sch.reprogramar_disparador(disp_id)
-    except Exception:
-        pass
+    # El bot reprograma su job (el scheduler corre en el bot, no en el panel).
+    _qr_ok(f"/disparadores/{disp_id}/reprogramar")
     return redirect(url_for("petra_panel.visitante_disparadores_vista",
                              token=token))
 
@@ -8833,20 +8595,7 @@ def visitante_disparadores_disparar(disp_id):
                   None)
     if not valido:
         abort(404)
-    try:
-        from app import scheduler as _sch
-        fn_map = {
-            "viernes_disponible": _sch._petra_nudge_viernes_disponibles,
-            "buscador_followup":  _sch._petra_nudge_buscador_seguimiento,
-            "mejora_busqueda":    _sch._petra_nudge_mejora_busqueda,
-        }
-        fn = fn_map.get(disp_id)
-        if fn:
-            fn()
-    except Exception:
-        import logging
-        logging.getLogger("petra").exception(
-            "[disparadores] disparar manual fallo id=%s", disp_id)
+    _qr_api(f"/disparadores/{disp_id}/ejecutar", timeout=120)
     return redirect(url_for("petra_panel.visitante_disparadores_vista",
                              token=token))
 
@@ -9367,35 +9116,30 @@ def _check_whatsapp_api():
 
 
 def _check_scheduler():
-    try:
-        from app import scheduler as _sch
-        s = getattr(_sch, "_scheduler", None)
-        if s is None or not getattr(s, "running", False):
-            return {"nombre": "Scheduler (APScheduler)",
-                    "status": "down", "detalle": "no corre",
-                    "bars": 0,
-                    "diagnostico": {
-                        "titulo": "APScheduler no está corriendo",
-                        "lineas": ["• Todos los disparadores quedan congelados",
-                                   "• Normalmente se arranca al boot de la app"],
-                        "accion": ("Redeploy en Render para reiniciar la app. "
-                                   "Si persiste, revisá los logs al boot "
-                                   "— puede haber un job mal configurado."),
-                        "link": "https://dashboard.render.com",
-                        "link_label": "Render dashboard",
-                    }}
-        jobs = s.get_jobs()
-        n = len(jobs)
-        proximos = [j.next_run_time for j in jobs if j.next_run_time]
-        prox = min(proximos).strftime("%Y-%m-%d %H:%M") if proximos else "—"
+    """Estado del scheduler del bot QR (ahí corren los crons)."""
+    c, status = _qr_api("/scheduler/estado", metodo="GET", timeout=5)
+    if status != 200:
+        return {"nombre": "Scheduler (APScheduler)", "status": "down",
+                "detalle": f"bot no responde ({status})", "bars": 0}
+    if not c.get("corriendo"):
         return {"nombre": "Scheduler (APScheduler)",
-                "status": "ok" if n > 0 else "warn",
-                "detalle": f"{n} jobs · próximo {prox}",
-                "bars": 4 if n > 0 else 2}
-    except Exception as e:
-        return {"nombre": "Scheduler (APScheduler)",
-                "status": "down", "detalle": f"{type(e).__name__}",
-                "bars": 0}
+                "status": "down", "detalle": "no corre",
+                "bars": 0,
+                "diagnostico": {
+                    "titulo": "APScheduler no está corriendo",
+                    "lineas": ["• Todos los disparadores quedan congelados",
+                               "• Normalmente se arranca al boot de la app"],
+                    "accion": ("Redeploy en Render para reiniciar la app. "
+                               "Si persiste, revisá los logs al boot "
+                               "— puede haber un job mal configurado."),
+                    "link": "https://dashboard.render.com",
+                    "link_label": "Render dashboard",
+                }}
+    n = c.get("jobs") or 0
+    return {"nombre": "Scheduler (APScheduler)",
+            "status": "ok" if n > 0 else "warn",
+            "detalle": f"{n} jobs · próximo {c.get('proximo') or '—'}",
+            "bars": 4 if n > 0 else 2}
 
 
 def _check_webhook_queue():
@@ -9626,29 +9370,16 @@ def salud_json():
 
 @petra_panel_bp.post("/salud/smoke/wa")
 def salud_smoke_wa():
-    """Smoke test: manda un WA de prueba al número de Fabricio."""
+    """Smoke test: el bot manda un WA de prueba al número de Fabricio."""
+    from flask import jsonify
     _check_token()
     if not _verificar_pin("fabricio"):
-        from flask import jsonify
         return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
-    destino = (os.environ.get("PETRA_OPERADOR_PHONE") or "").strip()
-    if not destino:
-        from flask import jsonify
-        return jsonify({"ok": False, "error": "PETRA_OPERADOR_PHONE no configurado"}), 400
-    try:
-        from app import whatsapp as _wa
-        from datetime import datetime
-        marca = datetime.now().strftime("%H:%M:%S")
-        resp = _wa.send_text(
-            destino,
-            f"🧪 Smoke test de Petra — {marca}\n\nSi ves este mensaje, la salida WA funciona end-to-end.")
-        from flask import jsonify
-        wa_id = (resp or {}).get("messages", [{}])[0].get("id", "?")
-        return jsonify({"ok": True, "wa_msg_id": wa_id,
-                        "destino": destino, "hora": marca})
-    except Exception as e:
-        from flask import jsonify
-        return jsonify({"ok": False, "error": str(e)}), 500
+    c, status = _qr_api("/smoke/whatsapp", timeout=20)
+    if status == 200:
+        return jsonify(c)
+    return jsonify({"ok": False, "error": c.get("error") or f"bot respondió {status}"}), \
+        (400 if status == 400 else 502)
 
 
 # =============================================================================
@@ -10125,34 +9856,30 @@ def observabilidad_json():
 # ────────────────────────────────────────────────────────────────────
 @petra_panel_bp.get("/kapso/test-template")
 def kapso_test_template():
-    """Dispara un envío de template vía Kapso para probar la integración.
+    """Dispara un envío de template vía Kapso para probar la integración
+    (lo manda el servicio de propietarios).
 
     Query params:
       token    = PANEL_TOKEN (requerido).
-      to       = destinatario E.164 (ej. +573001301331).
+      to       = destinatario E.164 (ej. +573001234567).
       template = nombre del template (default: petra_test_hola).
       lang     = código idioma (default: es_ES).
 
     Devuelve JSON con el resultado del POST a Kapso para debug.
     """
     from flask import jsonify
-    from app import petra_kapso as _kapso
     _check_token()
-
     to = (request.args.get("to") or "").strip()
     if not to:
         return jsonify({"error": "falta ?to=+57..."}), 400
-    tpl = (request.args.get("template") or "petra_test_hola").strip()
-    lang = (request.args.get("lang") or "es_ES").strip()
-
-    if not _kapso._is_ready():
-        return jsonify({
-            "error": "kapso_no_configurado",
-            "msg": "Faltan env vars KAPSO_API_KEY, KAPSO_BASE_URL o KAPSO_PHONE_NUMBER_ID",
-        }), 500
-
-    resultado = _kapso.send_template(to=to, template_name=tpl, language=lang)
-    return jsonify(resultado), (200 if resultado.get("ok") else 502)
+    datos = {"to": to,
+             "template": (request.args.get("template") or "petra_test_hola").strip(),
+             "language": (request.args.get("lang") or "es_ES").strip()}
+    try:
+        return jsonify(_interno.llamar("propietarios", "/plantillas/prueba", datos,
+                                       timeout=30, origen="panel"))
+    except _interno.ErrorInterno as e:
+        return jsonify(e.cuerpo or {"error": str(e)}), (e.status or 502)
 
 
 @petra_panel_bp.get("/v2/kapso/test-create-template")
@@ -10162,12 +9889,12 @@ def panel_v2_kapso_test_create_template():
     """
     _check_token()
     from flask import jsonify
-    from app import petra_kapso as _kapso_mod
+    from app import kapso_config as _kapso_mod
     import json as _json
     import requests as _req
 
-    k_base, k_api_key, _k_phone, k_version = _kapso_mod._config()
-    waba_id = (_kapso_mod._waba_id_activo()
+    k_base, k_api_key, _k_phone, k_version = _kapso_mod.config()
+    waba_id = (_kapso_mod.waba_id_activo()
                or (os.environ.get("KAPSO_WABA_ID") or "").strip())
     if not (k_api_key and waba_id):
         return jsonify({"ok": False, "msg": "falta api key o waba"}), 500
@@ -10209,17 +9936,17 @@ def _kapso_sync_numeros_con_db():
     Se corre al abrir /v2/kapso para que la vista nunca muestre
     numeros fantasma.
     """
-    from app import petra_kapso as _kapso_mod
+    from app import kapso_config as _kapso_mod
     import requests as _rq
     import logging as _lg
     log = _lg.getLogger(__name__)
 
-    base, api_key, _k_phone, version = _kapso_mod._config()
+    base, api_key, _k_phone, version = _kapso_mod.config()
     if not api_key:
         return
     # WABAs posibles: la activa en DB + la del env + las ya guardadas
     wabas = set()
-    for w in (_kapso_mod._waba_id_activo(),
+    for w in (_kapso_mod.waba_id_activo(),
               (os.environ.get("KAPSO_WABA_ID") or "").strip()):
         if w:
             wabas.add(w)
@@ -10302,7 +10029,7 @@ def panel_v2_kapso():
     al BSP y permite enviar un template manual de prueba. Sincroniza
     automaticamente con Kapso al abrir la vista.
     """
-    from app import petra_kapso as _kapso
+    from app import kapso_config as _kapso
     _check_token()
     token = (request.args.get("token") or "").strip()
 
@@ -10313,8 +10040,8 @@ def panel_v2_kapso():
         logging.getLogger(__name__).warning(
             "[kapso-panel] auto-sync fallo: %s", e)
 
-    base, api_key, phone_id, _version = _kapso._config()
-    waba_id = _kapso._waba_id_activo() or (os.environ.get("KAPSO_WABA_ID") or "").strip()
+    base, api_key, phone_id, _version = _kapso.config()
+    waba_id = _kapso.waba_id_activo() or (os.environ.get("KAPSO_WABA_ID") or "").strip()
     cfg = {
         "ready": bool(api_key and phone_id),
         "phone_id": phone_id or "—",
