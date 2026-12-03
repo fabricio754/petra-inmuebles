@@ -50,6 +50,14 @@ Desde el 2026-12-03 `petra-panel-prod` despliega desde `fabricio754/petra-panel`
 
 Este repo es el **dueño del código común** (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) y de `contrato/interno_v1.json`. Si cambiás algo de eso, copialo a los otros dos repos (cada uno tiene `scripts/comparar_comun.sh`). Ruta interna nueva para el panel: primero acá (contrato + ruta), deploy, después en `petra-panel`.
 
+## Media de Petra Inmobiliaria (repo privado petra-inm)
+
+Fotos, videos y documentos de conjuntos (`qr.petra_conjunto_media`) viven en `fabricio754/petra-inm` (privado, rama `videos`, carpeta `conjuntos/<codigo>/`), **separado de Soy Petra** (`petra-videos`). Código: `app/media_inm.py`.
+- La app los sirve en `https://petra-inmuebles.onrender.com/inm-media/<ruta>` (proxy con token); esa es la URL guardada en la DB (migración 019).
+- Env: `INM_MEDIA_TOKEN` (fine-grained, solo petra-inm, Contents RW), `INM_MEDIA_REPO`, `INM_MEDIA_BRANCH`.
+- Respaldo de lectura: si petra-inm falla, sirve la copia de `petra-videos@videos` (log `[inm-media] servido desde el repo viejo`). Las subidas van **solo** a petra-inm; `borrar_media` nunca toca petra-videos.
+- `conjuntos/` sigue en petra-videos como respaldo hasta que Fabricio decida borrarlo. Nunca subas material INM a petra-videos.
+
 ## Arquitectura: servicios en Render
 
 El repo tiene **tres entry points** de Flask:
@@ -73,7 +81,7 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 - Roles: el bot QR usa el usuario dueño; `petra_prop`, `petra_panel`, `petra_social` para los demás.
 - Cada servicio elige su rol con env `PETRA_DB_ROL=<rol>`. La clave sale de `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`. Rollback = borrar `PETRA_DB_ROL`.
 - Al arrancar, el bot corre `public.petra_permisos()`: cada rol escribe en su schema y en las tablas de `public`; solo lee lo de otros servicios. Si agregás una tabla nueva a un schema de servicio, los permisos se recalculan en el próximo arranque del bot.
-- Migraciones aplicadas en prod: 001–018. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
+- Migraciones aplicadas en prod: 001–019. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
 - `mensajes` y `meta` están partidas por servicio (014/015). Escribí con `db.tabla_mensajes(conn, tipo)` / `db.tabla_meta(conn, servicio)`. `public.mensajes` es vista de solo lectura (017); `public.meta` ya no existe (018).
 - Etapas del pipeline de propietarios viven en `propietarios.seguimiento` (PK `inmueble_id`); las columnas viejas de `inmuebles_visitante` se borraron (016).
 
