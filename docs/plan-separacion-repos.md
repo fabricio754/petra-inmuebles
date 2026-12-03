@@ -200,8 +200,10 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      Kapso, dedupe por teléfono+conjunto, marca la etapa, registra el wamid
      en `petra_bienvenidas_enviadas`; >5 envíos en segundo plano). El panel
      (`enviar-etapa`) solo resuelve plantilla, número y variables.
-   - Siguiente: difusiones del panel por la misma ruta; después las
-     escrituras del panel en tablas del QR.
+   - ✅ 2.3: difusiones del panel (`v2/difusiones/confirmar`) por la misma
+     ruta (sin dedupe; el texto queda en `propietarios.mensajes`). Más de 5
+     envíos salen en segundo plano cada 2 s.
+   - Siguiente: escrituras del panel en tablas del QR.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
