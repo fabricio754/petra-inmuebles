@@ -111,6 +111,31 @@ def petra_media_proxy(fname):
     return Response(r.content, status=200, headers=headers)
 
 
+@app.get("/inm-media/<path:ruta>")
+def inm_media(ruta):
+    """Sirve el material de Petra Inmobiliaria (repo privado petra-inm) con
+    el Content-Type correcto y soporte de Range (videos en iPhone/Meta).
+    Ver app/media_inm.py."""
+    from flask import Response, abort
+    from app import media_inm
+    if not media_inm.ruta_valida(ruta):
+        abort(404)
+    r, origen = media_inm.abrir(ruta, request.headers.get("Range"))
+    if r is None:
+        abort(416 if origen == "http_416" else 404)
+    headers = {
+        "Content-Type": media_inm.content_type(ruta),
+        "Cache-Control": "public, max-age=86400",
+        "Access-Control-Allow-Origin": "*",
+        "Accept-Ranges": "bytes",
+    }
+    for h in ("Content-Length", "Content-Range"):
+        if r.headers.get(h):
+            headers[h] = r.headers[h]
+    return Response(r.iter_content(256 * 1024), status=r.status_code,
+                    headers=headers, direct_passthrough=True)
+
+
 # /webhook/kapso vive solo en petra-propietarios-prod (app/propietarios/server.py).
 # Aquí no está la ruta: una URL vieja de Kapso recibe 404.
 
