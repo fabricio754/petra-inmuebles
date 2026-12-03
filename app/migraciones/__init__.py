@@ -12,8 +12,14 @@ Reglas:
   las aplica el servicio con `APLICAR_SCHEMA=1` (bot QR).
 - Registro en la tabla `schema_migraciones` (version, nombre, checksum).
 
-CLI (lo usa CI después de cargar schema.sql):
-    python -m app.migraciones
+CLI:
+    python -m app.migraciones              # solo migraciones (CI, tras schema.sql)
+    python -m app.migraciones --predeploy  # Pre-Deploy Command del bot en Render
+
+--predeploy hace lo mismo que el arranque del bot (lock + schema.sql +
+migraciones + permisos), pero si una migración falla sale con código != 0 y
+Render NO publica el deploy nuevo (sigue la versión anterior). El arranque
+las vuelve a intentar igual (idempotente): es el respaldo.
 """
 import hashlib
 import logging
@@ -78,15 +84,42 @@ def aplicar(conn):
     return aplicadas
 
 
-def main():
+def predeploy(conn):
+    """Lock + schema.sql (tolerante, como al arrancar) + migraciones (estricto)
+    + permisos. Lanza excepción si una migración falla (rollback completo)."""
+    from app import db
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (db._SCHEMA_LOCK_ID,))
+    try:
+        with conn.transaction():
+            with open(db.SCHEMA_PATH, encoding="utf-8") as f:
+                conn.execute(f.read())
+    except Exception:
+        log.exception("[schema.sql] FALLÓ en pre-deploy — se revirtió; sigo "
+                      "con las migraciones.")
+    hechas = aplicar(conn)
+    if conn.execute("SELECT to_regprocedure('public.petra_permisos()')").fetchone()[0]:
+        conn.execute("SELECT public.petra_permisos()")
+    conn.commit()
+    return hechas
+
+
+def main(argv=None):
+    import sys
     import psycopg
+    argv = sys.argv[1:] if argv is None else argv
     url = os.environ.get("DATABASE_URL", "").strip()
     if not url:
         raise SystemExit("DATABASE_URL no configurada")
-    with psycopg.connect(url) as conn:
-        hechas = aplicar(conn)
-        conn.commit()
+    if "--predeploy" in argv:
+        from app import db
+        with psycopg.connect(db._normalizar_url(url)) as conn:
+            hechas = predeploy(conn)
+    else:
+        with psycopg.connect(url) as conn:
+            hechas = aplicar(conn)
+            conn.commit()
     print(f"[migraciones] aplicadas: {hechas or 'ninguna'}")
+    return 0
 
 
 if __name__ == "__main__":

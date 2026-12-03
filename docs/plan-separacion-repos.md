@@ -298,12 +298,36 @@ Cada servicio escribe solo en su schema y en `public`; lo demás va por
   request (se hereda entre servicios vía `interno.llamar`, y el receptor lo
   loguea en `[interno] ... rid=`). Sentry se activa solo con `SENTRY_DSN`
   (tag `service`, `request_id`, sin PII).
+- ✅ 3.3: `python -m app.migraciones --predeploy` (Pre-Deploy Command del
+  bot: si una migración falla, Render no publica el deploy) y Build Filters
+  por servicio en `docs/render-filtros.json` (validados por
+  `tests/test_render_filtros.py`). Pasos del dashboard: sección
+  "Configuración de Render" abajo.
 
 - CI por servicio (tests propios + tests de contrato de la API interna).
 - Sentry con `service` por servicio y `request_id` propagado entre
   servicios.
 - En Render: Auto-Deploy "after CI checks pass" en los 3 + Build Filters
   por carpeta + Pre-Deploy Command de migraciones.
+
+#### Configuración de Render (la hace Fabricio en el dashboard)
+
+El MCP de Render no puede cambiar estas opciones. Settings > Build & Deploy
+de cada servicio:
+
+| Servicio | Auto-Deploy | Pre-Deploy Command | Build Filters |
+|---|---|---|---|
+| `petra-inmuebles-prod` | After CI checks pass | `python -m app.migraciones --predeploy` | Ignored paths de `petra-inmuebles-prod` |
+| `petra-panel-prod` | After CI checks pass | (vacío) | Included paths de `petra-panel-prod` |
+| `petra-propietarios-prod` | After CI checks pass (hoy apagado) | (vacío) | Included paths de `petra-propietarios-prod` |
+
+Las listas exactas están en `docs/render-filtros.json`. Además, en el bot:
+`ENABLE_PANEL=0` (el panel ya vive en `petra-panel-prod`) y, si se quiere
+Sentry, `SENTRY_DSN` en el env group `petra-shared-secrets`.
+
+Rollback: borrar el Pre-Deploy Command o los Build Filters (vuelve a lo de
+antes). El arranque del bot sigue aplicando schema.sql + migraciones igual
+(idempotente), así que el pre-deploy es una red extra, no un reemplazo.
 
 ### Fase 4 — Separar repos (mecánico, ~1 día)
 

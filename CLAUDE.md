@@ -18,6 +18,8 @@
 
 **Solo un servicio aplica `schema.sql`:** env `APLICAR_SCHEMA` (default `1`). El bot QR (`petra-inmuebles-prod`) lo aplica; panel y propietarios corren con `APLICAR_SCHEMA=0`. La aplicación toma un advisory lock (`pg_advisory_xact_lock`) para que dos instancias no la corran a la vez. Plan completo de separación: `docs/plan-separacion-repos.md`.
 
+**Pre-deploy:** `python -m app.migraciones --predeploy` hace lo mismo que el arranque (lock + schema.sql + migraciones + permisos) pero sale con error si una migración falla, así Render no publica el deploy. Config de Render por servicio (Auto-Deploy, Pre-Deploy, Build Filters): `docs/plan-separacion-repos.md` sección "Configuración de Render" y `docs/render-filtros.json` (si agregás un import nuevo al panel o propietarios, `tests/test_render_filtros.py` te avisa qué sumar).
+
 **Cambios NUEVOS de schema → `app/migraciones/NNN_descripcion.sql`** (versionadas, se aplican una vez, registradas en `schema_migraciones`). No edites migraciones ya aplicadas. `schema.sql` queda como legado.
 
 **Si vas a modificar `schema.sql`:**

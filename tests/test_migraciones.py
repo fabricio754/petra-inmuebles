@@ -125,3 +125,29 @@ def test_migracion_rota_no_tumba_el_arranque(monkeypatch, tmp_path):
         with psycopg.connect(os.environ["DATABASE_URL"]) as c:
             c.execute(f"DROP SCHEMA {esquema} CASCADE")
             c.commit()
+
+
+def test_predeploy_cli_idempotente():
+    """Pre-Deploy Command de Render sobre la DB de CI (ya migrada): sale 0."""
+    import subprocess
+    import sys
+    r = subprocess.run([sys.executable, "-m", "app.migraciones", "--predeploy"],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-2000:]
+    assert "aplicadas: ninguna" in r.stdout
+
+
+def test_predeploy_migracion_rota_falla_y_revierte(monkeypatch, tmp_path):
+    """Si una migración falla, --predeploy lanza (exit != 0: Render no publica
+    el deploy) y no deja nada a medias."""
+    import shutil
+    for v, nombre, _ in migraciones.listar():
+        shutil.copy(os.path.join(migraciones.CARPETA, nombre), tmp_path / nombre)
+    (tmp_path / "999_rota.sql").write_text(
+        "CREATE TABLE t_predeploy_rota (id int); SELECT * FROM tabla_que_no_existe;")
+    monkeypatch.setattr(migraciones, "CARPETA", str(tmp_path))
+    with pytest.raises(psycopg.Error):
+        migraciones.main(["--predeploy"])
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        assert conn.execute("SELECT to_regclass('t_predeploy_rota')").fetchone()[0] is None
+        assert conn.execute("SELECT 1 FROM schema_migraciones WHERE version='999'").fetchone() is None

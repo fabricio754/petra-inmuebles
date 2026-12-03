@@ -1,0 +1,31 @@
+{
+  "_nota": "Build Filters de Render por servicio (Settings > Build & Deploy > Build Filters). tests/test_render_filtros.py valida que ningún archivo que el servicio importa quede afuera. Si cambian, copiar de acá al dashboard.",
+  "petra-inmuebles-prod": {
+    "ignorar": [
+      "docs/**", "tests/**", "scripts/**", "actor/**", "extension/**",
+      "README.md", "CLAUDE.md", "render.yaml", ".github/**", ".importlinter",
+      "app/propietarios/**", "app/propietarios_server.py", "app/petra_kapso.py",
+      "app/asistente.py", "app/scheduler_propietarios.py", "app/panel_server.py"
+    ]
+  },
+  "petra-panel-prod": {
+    "incluir": [
+      "requirements.txt",
+      "app/__init__.py", "app/db.py", "app/interno.py", "app/kapso_config.py",
+      "app/observabilidad.py", "app/petra_wa.py", "app/migraciones/**",
+      "app/panel/**", "app/panel_server.py", "app/petra_panel.py",
+      "app/templates/**", "app/static/**"
+    ]
+  },
+  "petra-propietarios-prod": {
+    "incluir": [
+      "requirements.txt",
+      "app/__init__.py", "app/db.py", "app/interno.py", "app/kapso_config.py",
+      "app/observabilidad.py", "app/petra_wa.py", "app/migraciones/**",
+      "app/panel/__init__.py", "app/panel/flags.py",
+      "app/propietarios/**", "app/propietarios_server.py", "app/petra_kapso.py",
+      "app/asistente.py", "app/scheduler_propietarios.py",
+      "app/templates/**", "app/static/**"
+    ]
+  }
+}
