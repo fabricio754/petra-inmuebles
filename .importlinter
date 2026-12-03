@@ -74,7 +74,5 @@ forbidden_modules =
     app.asistente
     app.scheduler_propietarios
     app.propietarios_server
-# Pendiente: los evals corren dentro del panel (deberían pedirse al bot).
-ignore_imports =
-    app.petra_panel -> app.evals.runner
-    app.petra_panel -> app.evals_e2e.runner
+    app.evals
+    app.evals_e2e

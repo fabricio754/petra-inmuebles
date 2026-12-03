@@ -71,7 +71,7 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 
 ## Panel aislado (Fase 2)
 
-El panel no importa código del bot QR ni de propietarios (contrato `panel-aislado` en `.importlinter`, lo valida pytest). Para leer config o hacer acciones del bot usa la API interna `/interno/v1/*` (`app/interno.py:llamar`, Bearer `PETRA_INTERNO_TOKEN`; en el panel `_qr_api` / `_qr_ok`). Cambios que tocan bot + panel van en dos PR: primero la API en el bot (esperar que esté live), después el panel. Pendiente: los evals todavía corren dentro del panel (excepción en `.importlinter`).
+El panel no importa código del bot QR ni de propietarios (contrato `panel-aislado` en `.importlinter`, lo valida pytest). Para leer config o hacer acciones del bot usa la API interna `/interno/v1/*` (`app/interno.py:llamar`, Bearer `PETRA_INTERNO_TOKEN`; en el panel `_qr_api` / `_qr_ok`). Cambios que tocan bot + panel van en dos PR: primero la API en el bot (esperar que esté live), después el panel. Los evals también corren en el bot (`/interno/v1/evals*`).
 
 Servicio apagado:
 - `petra-staging` — suspendido el 2026-12-01. Tenía la rama `develop` y compartía DB con prod (riesgo real). Lo cerramos porque CI (pytest + evals + Claude Approvals) atrapa lo que antes probábamos ahí, y porque un error en staging volteaba prod.
