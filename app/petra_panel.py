@@ -7435,7 +7435,6 @@ def v2_inmuebles_enviar_etapa():
         return jsonify({"error": "sin_ids"}), 400
 
     env_var, col_at = _PIPELINE_SLOTS[slot]
-    ok, fallos, sin_tel = [], [], []
     tpl_name = _pipeline_tpl_get(slot)
 
     # Teléfono de envío por slot: viene del dropdown "Envío por" en la
@@ -7472,15 +7471,11 @@ def v2_inmuebles_enviar_etapa():
     if not lang:
         lang = "es"
 
-    from app import petra_kapso as _k
-    if not _k._is_ready():
-        return jsonify({"error": "kapso_no_listo"}), 503
-
     # Cargar el template local por nombre para armar los components de envío
     # (header media + body variables).
     tpl_local = _tmpl_by_name(tpl_name) or {}
 
-    # Resolver datos de todos los inmuebles de una vez (una query).
+    # Datos de los inmuebles para las variables de la plantilla (lectura).
     with _db._conexion_directa(timeout=20) as conn:
         rows = conn.execute(
             "SELECT iv.id, iv.propietario_telefono, iv.tipo, iv.operacion, "
@@ -7495,131 +7490,37 @@ def v2_inmuebles_enviar_etapa():
             "conjunto_id","conjunto_nombre")
     inmueble_por_id = {r[0]: dict(zip(cols, r)) for r in rows}
 
-    # Pre-chequeo de ids sin teléfono (sin gastar envíos).
-    ids_con_tel = []
-    for iid in ids:
-        inm = inmueble_por_id.get(iid) or {}
-        tel = (inm.get("propietario_telefono") or "").strip()
-        if not tel:
-            sin_tel.append(iid)
-        else:
-            ids_con_tel.append(iid)
-
-    # Separación entre envíos para no saturar Kapso/Meta.
-    DELAY_ENTRE_ENVIOS_S = 2
-    # Umbral para disparar en background: por encima de este número, el user
-    # no espera; los envíos salen en segundo plano con el espaciado.
-    UMBRAL_BACKGROUND = 5
-
-    def _enviar_uno(iid, conn):
-        """Envía 1 bienvenida y actualiza DB. Devuelve (ok, result_dict)."""
-        inm = inmueble_por_id.get(iid) or {}
-        tel = (inm.get("propietario_telefono") or "").strip()
-        conj = inm.get("conjunto_id")
-        # Dedupe por (teléfono, conjunto): si ya le mandamos este slot a
-        # ese propietario en este conjunto (en OTRO inmueble suyo), no
-        # repetimos — solo marcamos el timestamp localmente para avanzar
-        # la etapa, sin gastar un envío ni spamear al propietario con el
-        # mismo mensaje por cada inmueble.
-        if conj and tel:
-            _dup = conn.execute(
-                f"SELECT id FROM inmuebles_visitante "
-                f" WHERE propietario_telefono = %s "
-                f"   AND conjunto_id = %s "
-                f"   AND id <> %s "
-                f"   AND {col_at} IS NOT NULL "
-                f" LIMIT 1",
-                (tel, conj, iid),
-            ).fetchone()
-            if _dup:
-                conn.execute(
-                    f"UPDATE inmuebles_visitante SET {col_at} = NOW() "
-                    f" WHERE id = %s", (iid,))
-                return True, {"id": iid, "dedupe": True,
-                              "ya_enviado_a_inm": _dup[0]}
-        comps = _build_kapso_send_components(tpl_local, inm)
-        r = _k.send_template(tel, tpl_name, language=lang, components=comps,
-                             phone_number_id_override=phone_override)
-        if not r.get("ok"):
-            return False, {"id": iid, "status": r.get("status"),
-                           "body": str(r.get("body"))[:300]}
-        conn.execute(
-            f"UPDATE inmuebles_visitante SET {col_at} = NOW() "
-            f" WHERE id = %s", (iid,))
-        wamid = r.get("message_id")
-        if wamid:
-            try:
-                conn.execute(
-                    "INSERT INTO petra_bienvenidas_enviadas "
-                    "  (wamid, telefono, conjunto_id, inmueble_id, template_name) "
-                    "VALUES (%s, %s, %s, %s, %s) "
-                    "ON CONFLICT (wamid) DO NOTHING",
-                    (wamid, tel, inm.get("conjunto_id"), iid, tpl_name),
-                )
-            except Exception as e:
-                _lg.getLogger(__name__).warning(
-                    "[enviar-etapa] tracking bienvenida fallo wamid=%s: %s",
-                    wamid, e)
-        return True, {"id": iid, "message_id": wamid}
-
-    # Caso ≤N: sync, user espera. Envío con delay entre cada uno.
-    if len(ids_con_tel) <= UMBRAL_BACKGROUND:
-        import time as _time
-        with _db._conexion_directa(timeout=60) as conn:
-            # autocommit: cada INSERT/UPDATE se publica al instante. Fix de
-            # race condition: los status events (sent/delivered) de Kapso
-            # llegan mientras el batch todavía corre, y necesitan ver la
-            # fila de petra_bienvenidas_enviadas YA commitada para marcar
-            # el estado. Sin esto, solo el último envío quedaba sincronizado.
-            conn.autocommit = True
-            for i, iid in enumerate(ids_con_tel):
-                if i > 0:
-                    _time.sleep(DELAY_ENTRE_ENVIOS_S)
-                exito, res = _enviar_uno(iid, conn)
-                (ok if exito else fallos).append(res)
-        return jsonify({
-            "slot": slot, "template": tpl_name,
-            "ok": ok, "fallos": fallos, "sin_telefono": sin_tel,
-            "total": len(ids), "encolado": False,
-        })
-
-    # Caso >N: background. Respondemos inmediato; envíos salen en orden.
-    def _enviar_batch_bg(iids_para_enviar):
-        import time as _time
-        try:
-            with _db._conexion_directa(timeout=60) as conn:
-                # autocommit: ver comentario arriba — los status events de
-                # Kapso llegan en vivo mientras el batch corre.
-                conn.autocommit = True
-                for i, iid in enumerate(iids_para_enviar):
-                    if i > 0:
-                        _time.sleep(DELAY_ENTRE_ENVIOS_S)
-                    try:
-                        _enviar_uno(iid, conn)
-                    except Exception:
-                        _lg.getLogger(__name__).exception(
-                            "[enviar-etapa bg] fallo envío iid=%s", iid)
-        except Exception:
-            _lg.getLogger(__name__).exception(
-                "[enviar-etapa bg] batch fallo")
-
-    import threading as _th
-    _th.Thread(target=_enviar_batch_bg,
-               args=(list(ids_con_tel),),
-               daemon=True).start()
-    minutos = round(len(ids_con_tel) * DELAY_ENTRE_ENVIOS_S / 60, 1)
-    return jsonify({
-        "slot": slot, "template": tpl_name,
-        "ok": [], "fallos": [], "sin_telefono": sin_tel,
-        "total": len(ids),
-        "encolado": True,
-        "encolados": len(ids_con_tel),
-        "delay_segundos": DELAY_ENTRE_ENVIOS_S,
-        "tiempo_estimado_min": minutos,
-        "mensaje": (f"{len(ids_con_tel)} bienvenidas encoladas, saliendo "
-                    f"cada {DELAY_ENTRE_ENVIOS_S}s "
-                    f"(~{minutos} min total)."),
-    })
+    # El envío, la deduplicación por (teléfono, conjunto), la marca de la
+    # etapa y el registro del wamid los hace el servicio de propietarios.
+    envios = [{"inmueble_id": iid,
+               "components": _build_kapso_send_components(
+                   tpl_local, inmueble_por_id.get(iid) or {})}
+              for iid in ids]
+    try:
+        r = _interno.llamar(
+            "propietarios", "/plantillas/enviar",
+            {"template": tpl_name, "language": lang,
+             "phone_number_id": phone_override, "marcar_campo": col_at,
+             "dedupe_conjunto": True, "envios": envios},
+            timeout=90, origen="panel")
+    except _interno.ErrorInterno as e:
+        logging.getLogger("petra").exception("[enviar-etapa] propietarios fallo")
+        cuerpo = e.cuerpo or {}
+        return jsonify({"error": cuerpo.get("error") or "propietarios_no_responde",
+                        "nota": "El servicio de propietarios no pudo enviar. "
+                                "Probá de nuevo en un minuto."}), (e.status or 502)
+    resp = {"slot": slot, "template": tpl_name,
+            "ok": r.get("ok", []), "fallos": r.get("fallos", []),
+            "sin_telefono": r.get("sin_telefono", []),
+            "total": len(ids), "encolado": bool(r.get("encolado"))}
+    if resp["encolado"]:
+        n, seg = r.get("encolados", 0), r.get("delay_segundos", 2)
+        minutos = round(n * seg / 60, 1)
+        resp.update({"encolados": n, "delay_segundos": seg,
+                     "tiempo_estimado_min": minutos,
+                     "mensaje": (f"{n} bienvenidas encoladas, saliendo "
+                                 f"cada {seg}s (~{minutos} min total).")})
+    return jsonify(resp)
 
 
 @petra_panel_bp.post("/visitante/inmuebles/<int:iid>/toggle")
@@ -10008,14 +9909,6 @@ def pin_verificar():
     return jsonify({"ok": False}), 401
 
 
-def _volver_con_flash(flash):
-    ref = request.form.get("volver") or request.referrer or url_for(
-        "petra_panel.visitante_conjuntos",
-        token=(request.form.get("token") or "").strip())
-    sep = "&" if "?" in ref else "?"
-    return redirect(f"{ref}{sep}flash={flash}")
-
-
 @petra_panel_bp.post("/inmueble/<int:iid>/etapa/<accion>")
 def inmueble_etapa_avanzar(iid, accion):
     """Marca la etapa como completada (timestamp = NOW()). Idempotente:
@@ -10972,7 +10865,7 @@ def panel_v2_kapso_test_create_template():
         return jsonify({"ok": False, "msg": "falta api key o waba"}), 500
 
     payload = {
-        "name": "diag_test_coex_" + str(int(_time.time())),
+        "name": "diag_test_coex_" + str(int(__import__("time").time())),
         "language": "es",
         "category": "MARKETING",
         "components": [{"type": "BODY", "text": "Hola, prueba diagnostico."}],

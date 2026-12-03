@@ -145,3 +145,101 @@ def test_inmueble_inexistente_404(cliente, iid):
     r = cliente.post("/interno/v1/seguimiento/999999999/marcar", headers=_auth(),
                      json={"campo": "mandato_at"})
     assert r.status_code == 404
+
+
+# ── /plantillas/enviar ──────────────────────────────────────────────────────
+
+class _KapsoFalso:
+    def __init__(self, ok=True):
+        self.enviados, self._ok = [], ok
+
+    def _is_ready(self):
+        return True
+
+    def send_template(self, to, name, language=None, components=None,
+                      phone_number_id_override=None):
+        self.enviados.append((to, name, language, components, phone_number_id_override))
+        if not self._ok:
+            return {"ok": False, "status": 400, "body": "x"}
+        return {"ok": True, "message_id": f"wamid.TEST.interno.{len(self.enviados)}"}
+
+
+def test_enviar_valida(cliente):
+    url = "/interno/v1/plantillas/enviar"
+    assert cliente.post(url, headers=_auth(), json={}).status_code == 400
+    assert cliente.post(url, headers=_auth(), json={
+        "template": "t", "marcar_campo": "telefono",
+        "envios": [{"inmueble_id": 1}]}).status_code == 400
+    assert cliente.post(url, headers=_auth(), json={
+        "template": "t", "envios": [{"x": 1}]}).status_code == 400
+
+
+@pytest.fixture
+def dos_inmuebles():
+    """Dos inmuebles del mismo propietario y conjunto (datos de prueba)."""
+    if not os.environ.get("DATABASE_URL"):
+        pytest.skip("requiere Postgres")
+    tel = "570000022022"
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        conj = c.execute("SELECT id FROM conjuntos_visitante ORDER BY id LIMIT 1").fetchone()
+        if not conj:
+            pytest.skip("sin conjuntos")
+        ids = [c.execute(
+            "INSERT INTO inmuebles_visitante (conjunto_id, tipo, nro, operacion, precio, "
+            " propietario_telefono) VALUES (%s, 'apartamento', %s, 'arriendo', 1, %s) "
+            "RETURNING id", (conj[0], f"T22-{n}", tel)).fetchone()[0] for n in range(2)]
+        yield ids, tel
+        c.execute("DELETE FROM petra_bienvenidas_enviadas WHERE wamid LIKE 'wamid.TEST.interno.%'")
+        c.execute("DELETE FROM inmuebles_visitante WHERE id = ANY(%s)", (ids,))
+
+
+def test_enviar_marca_registra_y_deduplica(cliente, dos_inmuebles, monkeypatch):
+    from app.propietarios import interno as pi
+    from app.propietarios import petra_kapso
+    k = _KapsoFalso()
+    for nombre in ("_is_ready", "send_template"):
+        monkeypatch.setattr(petra_kapso, nombre, getattr(k, nombre))
+    monkeypatch.setattr(pi, "ESPACIADO_S", 0)
+    ids, tel = dos_inmuebles
+    comps = [{"type": "body", "parameters": [{"type": "text", "text": "hola"}]}]
+    r = cliente.post("/interno/v1/plantillas/enviar", headers=_auth(), json={
+        "template": "bienvenida_x", "language": "es", "phone_number_id": "PN1",
+        "marcar_campo": "bienvenida_at",
+        "envios": [{"inmueble_id": ids[0], "components": comps},
+                   {"inmueble_id": ids[1], "components": comps},
+                   {"inmueble_id": 999999999, "components": []}]})
+    assert r.status_code == 200
+    j = r.get_json()
+    # Uno se envía; el otro (mismo teléfono y conjunto) solo avanza la etapa.
+    assert len(k.enviados) == 1 and k.enviados[0][0] == tel
+    assert k.enviados[0][1:] == ("bienvenida_x", "es", comps, "PN1")
+    assert j["sin_telefono"] == [999999999] and not j["fallos"]
+    assert sum(1 for o in j["ok"] if o.get("dedupe")) == 1
+    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+        marcados = c.execute("SELECT count(*) FROM propietarios.seguimiento "
+                             "WHERE inmueble_id = ANY(%s) AND bienvenida_at IS NOT NULL",
+                             (ids,)).fetchone()[0]
+        viejas = c.execute("SELECT count(*) FROM inmuebles_visitante "
+                           "WHERE id = ANY(%s) AND bienvenida_at IS NOT NULL",
+                           (ids,)).fetchone()[0]
+        reg = c.execute("SELECT inmueble_id, template_name FROM petra_bienvenidas_enviadas "
+                        "WHERE telefono = %s", (tel,)).fetchall()
+    assert marcados == 2 and viejas == 2          # trigger 007 refleja en las viejas
+    assert len(reg) == 1 and reg[0][1] == "bienvenida_x"
+
+
+def test_enviar_fallo_no_marca(cliente, dos_inmuebles, monkeypatch):
+    from app.propietarios import interno as pi
+    from app.propietarios import petra_kapso
+    k = _KapsoFalso(ok=False)
+    for nombre in ("_is_ready", "send_template"):
+        monkeypatch.setattr(petra_kapso, nombre, getattr(k, nombre))
+    monkeypatch.setattr(pi, "ESPACIADO_S", 0)
+    ids, _ = dos_inmuebles
+    r = cliente.post("/interno/v1/plantillas/enviar", headers=_auth(), json={
+        "template": "t", "marcar_campo": "ofrecer_petra_at",
+        "envios": [{"inmueble_id": ids[0], "components": []}]})
+    assert len(r.get_json()["fallos"]) == 1
+    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+        assert c.execute("SELECT ofrecer_petra_at FROM propietarios.seguimiento "
+                         "WHERE inmueble_id = %s", (ids[0],)).fetchone() in (None, (None,))
