@@ -123,3 +123,18 @@ def test_eliminar_cerrando_sesion(cliente, agente):
                              "AND cerrada_at IS NULL", (TEL,)).fetchone()[0]
         c.execute("DELETE FROM petra_sesion_chat WHERE telefono=%s", (TEL,))
     assert abiertas == 0
+
+
+def test_responder(cliente, agente, monkeypatch):
+    enviados = []
+    from app import petra_wa
+    monkeypatch.setattr(petra_wa, "send_text",
+                        lambda tel, txt: enviados.append((tel, txt)) or {"ok": True})
+    url = f"/interno/v1/contactos/{agente}/responder"
+    assert cliente.post(url, headers=H, json={"texto": " "}).status_code == 400
+    assert cliente.post("/interno/v1/contactos/999999999/responder", headers=H,
+                        json={"texto": "hola"}).status_code == 404
+    assert cliente.post(url, headers=H, json={"texto": "hola"}).status_code == 200
+    assert enviados == [(TEL, "hola")]
+    monkeypatch.setattr(petra_wa, "send_text", lambda tel, txt: {"ok": False})
+    assert cliente.post(url, headers=H, json={"texto": "x"}).status_code == 502

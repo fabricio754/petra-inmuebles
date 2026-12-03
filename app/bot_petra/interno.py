@@ -299,6 +299,27 @@ def agente_pedir_corregir(cid):
     return jsonify({"ok": True})
 
 
+
+@petra_interno_bp.post("/contactos/<int:cid>/responder")
+@requiere_token
+def contacto_responder(cid):
+    """Respuesta manual del panel a un contacto por WhatsApp (queda en el
+    chat del bot como un mensaje saliente). Body: {"texto": "..."}"""
+    texto = (_datos().get("texto") or "").strip()
+    if not texto:
+        return jsonify({"ok": False, "error": "texto_vacio"}), 400
+    with db._conexion_directa(timeout=10) as conn:
+        row = conn.execute("SELECT telefono FROM petra_contactos WHERE id = %s",
+                           (cid,)).fetchone()
+    if not row:
+        return jsonify({"ok": False, "error": "no_existe"}), 404
+    from app import petra_wa
+    r = petra_wa.send_text(row[0], texto)
+    if not r.get("ok"):
+        return jsonify({"ok": False, "error": "envio_fallo",
+                        "detalle": str(r)[:200]}), 502
+    return jsonify({"ok": True})
+
 def _reset_cap(m, videos=False):
     m.pop("cap_dia_enviado", None)
     m.pop("cap_ultimo_envio_fecha", None)
