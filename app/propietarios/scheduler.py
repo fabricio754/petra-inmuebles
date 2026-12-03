@@ -274,7 +274,7 @@ def _petra_pipeline_inmuebles_avanzar():
             from app import db as _db
             with _db._conexion_directa(timeout=5) as conn:
                 row = conn.execute(
-                    "SELECT valor FROM meta WHERE clave = %s",
+                    "SELECT valor FROM " + _db.tabla_meta(conn, 'panel') + " WHERE clave = %s",
                     (f"pipeline_tpl_{slot}",)).fetchone()
                 if row and row[0]:
                     return (row[0] or "").strip()

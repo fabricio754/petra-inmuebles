@@ -175,7 +175,10 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      el tipo. Excepción hasta Fase 2: el panel escribe en `qr.mensajes`
      (responder chats, simulador). Puente temporal: triggers INSTEAD OF en la
      vista para código viejo; se borran en una migración posterior.
-   - `meta`: pendiente.
+   - `meta` (015): `qr.meta`, `panel.meta` (templates_blacklist, tplslots_*,
+     pipeline_tpl_*), `propietarios.meta` (asistente_*). El código usa
+     `db.tabla_meta(conn, servicio)`; `public.meta` queda como vista de solo
+     lectura hasta borrarla junto con el puente de `mensajes`.
 4. ✅ (010: tabla en `social`; social-api con usuario `petra_social`; 013: borra la vista de public.) Schema `social` para `soy_petra_social_tokens` + usuario propio para
    `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).
 5. ✅ Borrar `petra_staging_whitelist` (migración 009).

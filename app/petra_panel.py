@@ -3939,7 +3939,7 @@ def _templates_borrados_por_usuario(conn):
     desde la UI, para que el seeder no los re-cree."""
     try:
         row = conn.execute(
-            "SELECT valor FROM meta WHERE clave = 'templates_blacklist'"
+            "SELECT valor FROM " + _db.tabla_meta(conn, 'panel') + " WHERE clave = 'templates_blacklist'"
         ).fetchone()
         if not row or not row[0]:
             return set()
@@ -4876,7 +4876,7 @@ def _seed_slots_si_vacio():
             default_phone = (os.environ.get("KAPSO_PHONE_NUMBER_ID") or "").strip()
             if default_phone:
                 flag = conn.execute(
-                    "SELECT valor FROM meta WHERE clave = 'tplslots_phone_backfilled'"
+                    "SELECT valor FROM " + _db.tabla_meta(conn, 'panel') + " WHERE clave = 'tplslots_phone_backfilled'"
                 ).fetchone()
                 if not flag:
                     conn.execute(
@@ -4886,7 +4886,7 @@ def _seed_slots_si_vacio():
                         (default_phone,),
                     )
                     conn.execute(
-                        "INSERT INTO meta (clave, valor) VALUES "
+                        "INSERT INTO " + _db.tabla_meta(conn, 'panel') + " (clave, valor) VALUES "
                         "  ('tplslots_phone_backfilled', NOW()::text) "
                         "ON CONFLICT (clave) DO NOTHING"
                     )
@@ -6227,7 +6227,7 @@ def panel_v2_templates_eliminar(tid):
                 bl = _templates_borrados_por_usuario(conn)
                 bl.add(name)
                 conn.execute(
-                    "INSERT INTO meta (clave, valor) VALUES ('templates_blacklist', %s) "
+                    "INSERT INTO " + _db.tabla_meta(conn, 'panel') + " (clave, valor) VALUES ('templates_blacklist', %s) "
                     "ON CONFLICT (clave) DO UPDATE "
                     "   SET valor = EXCLUDED.valor, actualizado = NOW()",
                     (_json.dumps(sorted(bl)),))
@@ -7159,7 +7159,7 @@ def _pipeline_tpl_get(slot):
     try:
         with _db._conexion_directa(timeout=5) as conn:
             row = conn.execute(
-                "SELECT valor FROM meta WHERE clave = %s",
+                "SELECT valor FROM " + _db.tabla_meta(conn, 'panel') + " WHERE clave = %s",
                 (f"pipeline_tpl_{slot}",)).fetchone()
             if row and row[0]:
                 return row[0].strip()
@@ -7343,7 +7343,7 @@ def _pipeline_tpl_set(slot, name):
     name = (name or "").strip()
     with _db._conexion_directa(timeout=5) as conn:
         conn.execute(
-            "INSERT INTO meta (clave, valor) VALUES (%s, %s) "
+            "INSERT INTO " + _db.tabla_meta(conn, 'panel') + " (clave, valor) VALUES (%s, %s) "
             "ON CONFLICT (clave) DO UPDATE "
             "   SET valor = EXCLUDED.valor, actualizado = NOW()",
             (f"pipeline_tpl_{slot}", name))

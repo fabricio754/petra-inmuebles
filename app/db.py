@@ -297,12 +297,12 @@ def _preparar(pool):
         _desactivar_inmuebles_al_boot(conn)
         _agentes_viejos_a_pendiente_al_boot(conn)
         _correr_hooks_preparar(conn)
-        ya = conn.execute("SELECT 1 FROM meta WHERE clave = 'datos_iniciales'").fetchone()
+        ya = conn.execute("SELECT 1 FROM " + tabla_meta(conn, 'qr') + " WHERE clave = 'datos_iniciales'").fetchone()
         if ya:
             return
         _cargar_datos_iniciales(conn)
         conn.execute(
-            "INSERT INTO meta (clave, valor) VALUES ('datos_iniciales', 'ok') "
+            "INSERT INTO " + tabla_meta(conn, 'qr') + " (clave, valor) VALUES ('datos_iniciales', 'ok') "
             "ON CONFLICT (clave) DO NOTHING"
         )
     log.info("[Postgres] Base preparada.")
@@ -483,7 +483,7 @@ def _agentes_viejos_a_pendiente_al_boot(conn):
     """
     try:
         ya = conn.execute(
-            "SELECT 1 FROM meta WHERE clave = 'agentes_migracion_pendiente_v1'"
+            "SELECT 1 FROM " + tabla_meta(conn, 'qr') + " WHERE clave = 'agentes_migracion_pendiente_v1'"
         ).fetchone()
         if ya:
             return
@@ -498,7 +498,7 @@ def _agentes_viejos_a_pendiente_al_boot(conn):
         )
         n = len(cur.fetchall())
         conn.execute(
-            "INSERT INTO meta (clave, valor) "
+            "INSERT INTO " + tabla_meta(conn, 'qr') + " (clave, valor) "
             "VALUES ('agentes_migracion_pendiente_v1', 'ok') "
             "ON CONFLICT (clave) DO NOTHING"
         )
@@ -609,24 +609,34 @@ def esta_bloqueado(telefono):
         return False
 
 
-_MENSAJES_PARTIDA = False
+_TABLAS_PARTIDAS = set()
+
+
+def _tabla_de_servicio(conn, esquema, nombre):
+    """`esquema.nombre` si ya existe (migraciones 014/015); si no, `nombre`
+    (la tabla vieja de public). Así el código nuevo funciona aunque el
+    servicio se despliegue antes de que el bot aplique la migración."""
+    q = f"{esquema}.{nombre}"
+    if q in _TABLAS_PARTIDAS:
+        return q
+    if conn.execute("SELECT to_regclass(%s)", (q,)).fetchone()[0]:
+        _TABLAS_PARTIDAS.add(q)
+        return q
+    return nombre
 
 
 def tabla_mensajes(conn, tipo=None):
     """Tabla donde se ESCRIBE un mensaje (migración 014): los de Kapso
     (tipo 'kapso_*') van a propietarios.mensajes, el resto a qr.mensajes.
-    Para LEER la conversación completa se usa la vista `mensajes`.
-    Si la 014 todavía no corrió (deploy antes que el bot), devuelve
-    `mensajes`, que sigue siendo la tabla."""
-    global _MENSAJES_PARTIDA
-    if not _MENSAJES_PARTIDA:
-        _MENSAJES_PARTIDA = bool(conn.execute(
-            "SELECT to_regclass('qr.mensajes')").fetchone()[0])
-        if not _MENSAJES_PARTIDA:
-            return "mensajes"
-    if (tipo or "").startswith("kapso_"):
-        return "propietarios.mensajes"
-    return "qr.mensajes"
+    Para LEER la conversación completa se usa la vista `mensajes`."""
+    esquema = "propietarios" if (tipo or "").startswith("kapso_") else "qr"
+    return _tabla_de_servicio(conn, esquema, "mensajes")
+
+
+def tabla_meta(conn, servicio):
+    """Tabla clave-valor `meta` del servicio (migración 015):
+    'qr', 'panel' o 'propietarios'."""
+    return _tabla_de_servicio(conn, servicio, "meta")
 
 
 def log_mensaje(telefono, direccion, tipo, resumen, payload=None, wa_msg_id=None):
