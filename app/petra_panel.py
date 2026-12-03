@@ -2709,6 +2709,7 @@ def panel_v2_metricas_kpis():
                 rows = conn.execute(
                     "SELECT i.id, i.nro, i.operacion, i.precio, c.nombre "
                     "  FROM inmuebles_visitante i "
+                    "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
                     "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
                     " WHERE i.activo=TRUE "
                     " ORDER BY i.creado_en DESC LIMIT 4"
@@ -2857,11 +2858,12 @@ def panel_v2_inmuebles():
                         "       precio, fuente, activo, creado_en, "
                         "       propietario_telefono, gestionado_por_petra, "
                         "       propietario_telefono_original, "
-                        "       datos_confirmado_at, bienvenida_at, "
-                        "       ofrecer_petra_at, ofrecer_credito_at, mandato_at, "
+                        "       sg.datos_confirmado_at, sg.bienvenida_at, "
+                        "       sg.ofrecer_petra_at, sg.ofrecer_credito_at, sg.mandato_at, "
                         "       es_inmobiliaria, "
-                        "       datos_pedidos_a_propietario_at "
+                        "       sg.datos_pedidos_a_propietario_at "
                         "  FROM inmuebles_visitante "
+                        "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id "
                         " WHERE " + " AND ".join(where) +
                         " ORDER BY activo DESC, creado_en DESC"
                     )
@@ -3006,9 +3008,9 @@ def panel_v2_inmuebles():
                     # Contadores por etapa (universo del conjunto)
                     all_rows = _rows(conn,
                         """SELECT activo, precio, m2, operacion,
-                                  datos_confirmado_at, bienvenida_at,
-                                  ofrecer_petra_at, ofrecer_credito_at, mandato_at
-                             FROM inmuebles_visitante WHERE conjunto_id=%s""",
+                                  sg.datos_confirmado_at, sg.bienvenida_at,
+                                  sg.ofrecer_petra_at, sg.ofrecer_credito_at, sg.mandato_at
+                             FROM inmuebles_visitante LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id WHERE conjunto_id=%s""",
                         (cid,))
                     for r in all_rows:
                         # Contadores v2 (todos: activos + inactivos, porque
@@ -3109,13 +3111,13 @@ def _difusiones_where(args):
 
     etapa = (args.get("etapa") or "").strip().lower()
     if etapa == "sin_bienvenida":
-        where.append("i.bienvenida_at IS NULL")
+        where.append("sg.bienvenida_at IS NULL")
     elif etapa == "con_bienvenida":
-        where.append("i.bienvenida_at IS NOT NULL AND i.ofrecer_petra_at IS NULL")
+        where.append("sg.bienvenida_at IS NOT NULL AND sg.ofrecer_petra_at IS NULL")
     elif etapa == "con_inmob":
-        where.append("i.ofrecer_petra_at IS NOT NULL AND i.ofrecer_credito_at IS NULL")
+        where.append("sg.ofrecer_petra_at IS NOT NULL AND sg.ofrecer_credito_at IS NULL")
     elif etapa == "con_credito":
-        where.append("i.ofrecer_credito_at IS NOT NULL")
+        where.append("sg.ofrecer_credito_at IS NOT NULL")
 
     dias_raw = (args.get("dias") or "").strip()
     if dias_raw.isdigit():
@@ -3125,9 +3127,9 @@ def _difusiones_where(args):
         # (lo cual siempre pasa si el usuario puso un valor > 0).
         where.append(
             "COALESCE(GREATEST("
-            "  COALESCE(i.bienvenida_at, 'epoch'::timestamptz),"
-            "  COALESCE(i.ofrecer_petra_at, 'epoch'::timestamptz),"
-            "  COALESCE(i.ofrecer_credito_at, 'epoch'::timestamptz)"
+            "  COALESCE(sg.bienvenida_at, 'epoch'::timestamptz),"
+            "  COALESCE(sg.ofrecer_petra_at, 'epoch'::timestamptz),"
+            "  COALESCE(sg.ofrecer_credito_at, 'epoch'::timestamptz)"
             "), 'epoch'::timestamptz) < NOW() - make_interval(days => %s)"
         )
         params.append(d)
@@ -3507,6 +3509,7 @@ def panel_v2_difusiones_listado():
                 "SELECT i.id, i.tipo, i.nro, i.operacion, "
                 "       i.propietario_telefono, c.nombre AS conjunto "
                 "  FROM inmuebles_visitante i "
+                "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
                 "  LEFT JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
                 " WHERE " + where_sql + extra_cursor +
                 " ORDER BY i.id DESC LIMIT %s",
@@ -3695,7 +3698,7 @@ def panel_v2_difusiones_muestra():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                "SELECT COUNT(*) FROM inmuebles_visitante i WHERE " + where_sql,
+                "SELECT COUNT(*) FROM inmuebles_visitante i LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id WHERE " + where_sql,
                 params,
             ).fetchone()
             count = (row[0] if row else 0) or 0
@@ -3704,7 +3707,7 @@ def panel_v2_difusiones_muestra():
             celular_filter = (request.args.get("celular") or "si").lower()
             if celular_filter == "todos":
                 row2 = conn.execute(
-                    "SELECT COUNT(*) FROM inmuebles_visitante i WHERE " + where_sql +
+                    "SELECT COUNT(*) FROM inmuebles_visitante i LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id WHERE " + where_sql +
                     " AND (i.propietario_telefono IS NULL OR "
                     "      length(regexp_replace(i.propietario_telefono, '\\D', '', 'g')) < 10)",
                     params,
@@ -3716,6 +3719,7 @@ def panel_v2_difusiones_muestra():
                     "SELECT i.id, i.tipo, i.nro, i.operacion, "
                     "       i.propietario_telefono, c.nombre AS conjunto "
                     "  FROM inmuebles_visitante i "
+                    "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
                     "  LEFT JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
                     " WHERE " + where_sql +
                     " ORDER BY random() LIMIT 3",
@@ -5709,6 +5713,7 @@ def panel_v2_difusiones_confirmar():
                 "       i.propietario_telefono, i.conjunto_id, "
                 "       c.nombre AS conjunto "
                 "  FROM inmuebles_visitante i "
+                "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
                 "  LEFT JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
                 " WHERE " + where_sql +
                 " ORDER BY i.creado_en DESC",
@@ -5837,7 +5842,7 @@ def panel_v2_difusiones_preview():
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                "SELECT COUNT(*) FROM inmuebles_visitante i WHERE " + where_sql,
+                "SELECT COUNT(*) FROM inmuebles_visitante i LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id WHERE " + where_sql,
                 params,
             ).fetchone()
             count = (row[0] if row else 0) or 0
@@ -5847,6 +5852,7 @@ def panel_v2_difusiones_preview():
                 rows = _rows(conn,
                     "SELECT i.id, i.tipo, i.nro, c.nombre AS conjunto "
                     "  FROM inmuebles_visitante i "
+                    "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
                     "  LEFT JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
                     " WHERE " + where_sql +
                     " ORDER BY random() LIMIT 3",
@@ -5880,18 +5886,19 @@ def visitante_conjuntos():
                       COALESCE(SUM(CASE WHEN i.activo AND i.operacion='venta'
                                         THEN 1 ELSE 0 END), 0) AS ven_activos,
                       COALESCE(SUM(CASE WHEN i.activo THEN 1 ELSE 0 END), 0) AS act,
-                      COALESCE(SUM(CASE WHEN i.activo AND i.datos_confirmado_at IS NOT NULL
+                      COALESCE(SUM(CASE WHEN i.activo AND sg.datos_confirmado_at IS NOT NULL
                                         THEN 1 ELSE 0 END), 0) AS n_conf,
-                      COALESCE(SUM(CASE WHEN i.activo AND i.bienvenida_at IS NOT NULL
+                      COALESCE(SUM(CASE WHEN i.activo AND sg.bienvenida_at IS NOT NULL
                                         THEN 1 ELSE 0 END), 0) AS n_bv,
-                      COALESCE(SUM(CASE WHEN i.activo AND i.ofrecer_petra_at IS NOT NULL
+                      COALESCE(SUM(CASE WHEN i.activo AND sg.ofrecer_petra_at IS NOT NULL
                                         THEN 1 ELSE 0 END), 0) AS n_op,
-                      COALESCE(SUM(CASE WHEN i.activo AND i.ofrecer_credito_at IS NOT NULL
+                      COALESCE(SUM(CASE WHEN i.activo AND sg.ofrecer_credito_at IS NOT NULL
                                         THEN 1 ELSE 0 END), 0) AS n_cr,
-                      COALESCE(SUM(CASE WHEN i.activo AND i.mandato_at IS NOT NULL
+                      COALESCE(SUM(CASE WHEN i.activo AND sg.mandato_at IS NOT NULL
                                         THEN 1 ELSE 0 END), 0) AS n_mn
                  FROM conjuntos_visitante c
                  LEFT JOIN inmuebles_visitante i ON i.conjunto_id = c.id
+                 LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id
                 GROUP BY c.id
                 ORDER BY c.creado_en DESC""")
     return render_template(
@@ -6091,9 +6098,10 @@ def visitante_inmuebles(cid):
             "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
             "       fuente, activo, creado_en, propietario_telefono, "
             "       gestionado_por_petra, propietario_telefono_original, "
-            "       datos_confirmado_at, bienvenida_at, ofrecer_petra_at, "
-            "       ofrecer_credito_at, mandato_at, es_inmobiliaria "
+            "       sg.datos_confirmado_at, sg.bienvenida_at, sg.ofrecer_petra_at, "
+            "       sg.ofrecer_credito_at, sg.mandato_at, es_inmobiliaria "
             "  FROM inmuebles_visitante "
+            "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id "
             " WHERE " + " AND ".join(where) +
             " ORDER BY activo DESC, creado_en DESC"
         )
@@ -6136,9 +6144,9 @@ def visitante_inmuebles(cid):
     with _db._conexion_directa(timeout=10) as conn:
         all_rows = _rows(conn,
             """SELECT activo, precio, m2,
-                      datos_confirmado_at, bienvenida_at,
-                      ofrecer_petra_at, ofrecer_credito_at, mandato_at
-                 FROM inmuebles_visitante WHERE conjunto_id=%s""", (cid,))
+                      sg.datos_confirmado_at, sg.bienvenida_at,
+                      sg.ofrecer_petra_at, sg.ofrecer_credito_at, sg.mandato_at
+                 FROM inmuebles_visitante LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id WHERE conjunto_id=%s""", (cid,))
     for r in all_rows:
         e = _etapa_inmueble(r)
         if e in cont:
@@ -6591,10 +6599,11 @@ def v2_inmuebles_retroceder_etapa(iid):
     try:
         with _db._conexion_directa(timeout=10) as conn:
             row = conn.execute(
-                "SELECT id, activo, operacion, bienvenida_at, "
-                "       datos_confirmado_at, ofrecer_petra_at, "
-                "       ofrecer_credito_at, mandato_at "
-                "  FROM inmuebles_visitante WHERE id = %s", (iid,)
+                "SELECT id, activo, operacion, sg.bienvenida_at, "
+                "       sg.datos_confirmado_at, sg.ofrecer_petra_at, "
+                "       sg.ofrecer_credito_at, sg.mandato_at "
+                "  FROM inmuebles_visitante "
+                "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id WHERE id = %s", (iid,)
             ).fetchone()
             if not row:
                 return jsonify({"error": "no_encontrado"}), 404
@@ -6913,11 +6922,12 @@ def panel_v2_oferta():
             "       COUNT(*) FILTER (WHERE i.activo) AS n_activos, "
             "       COUNT(*) FILTER (WHERE i.gestionado_por_petra) AS n_petra, "
             "       COUNT(*) FILTER (WHERE i.es_inmobiliaria) AS n_inmob, "
-            "       COUNT(*) FILTER (WHERE i.datos_confirmado_at IS NOT NULL) AS n_conf, "
-            "       COUNT(*) FILTER (WHERE i.bienvenida_at IS NOT NULL) AS n_bv, "
-            "       COUNT(*) FILTER (WHERE i.mandato_at IS NOT NULL) AS n_mnd, "
+            "       COUNT(*) FILTER (WHERE sg.datos_confirmado_at IS NOT NULL) AS n_conf, "
+            "       COUNT(*) FILTER (WHERE sg.bienvenida_at IS NOT NULL) AS n_bv, "
+            "       COUNT(*) FILTER (WHERE sg.mandato_at IS NOT NULL) AS n_mnd, "
             "       MAX(i.creado_en) AS ultima_pub "
             "  FROM inmuebles_visitante i "
+            "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
             "  LEFT JOIN conjuntos_visitante cv ON cv.id = i.conjunto_id "
             "  LEFT JOIN petra_contactos pc "
             "    ON pc.telefono = i.propietario_telefono "
@@ -7111,6 +7121,7 @@ def panel_v2_catalogo():
             "       cv.id AS conjunto_id, cv.codigo AS conjunto_codigo, "
             "       cv.nombre AS conjunto_nombre, cv.ciudad "
             "  FROM inmuebles_visitante i "
+            "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
             "  LEFT JOIN conjuntos_visitante cv ON cv.id = i.conjunto_id "
             + where_sql +
             " ORDER BY i.creado_en DESC LIMIT 500",
@@ -7155,18 +7166,19 @@ def panel_v2_conjuntos():
             "                          THEN 1 ELSE 0 END), 0) AS ven_activos, "
             "       COALESCE(SUM(CASE WHEN i.activo THEN 1 ELSE 0 END), 0) AS act, "
             "       COALESCE(SUM(CASE WHEN NOT i.activo THEN 1 ELSE 0 END), 0) AS pausados, "
-            "       COALESCE(SUM(CASE WHEN i.activo AND i.datos_confirmado_at IS NOT NULL "
+            "       COALESCE(SUM(CASE WHEN i.activo AND sg.datos_confirmado_at IS NOT NULL "
             "                          THEN 1 ELSE 0 END), 0) AS n_conf, "
-            "       COALESCE(SUM(CASE WHEN i.activo AND i.bienvenida_at IS NOT NULL "
+            "       COALESCE(SUM(CASE WHEN i.activo AND sg.bienvenida_at IS NOT NULL "
             "                          THEN 1 ELSE 0 END), 0) AS n_bv, "
-            "       COALESCE(SUM(CASE WHEN i.activo AND i.ofrecer_petra_at IS NOT NULL "
+            "       COALESCE(SUM(CASE WHEN i.activo AND sg.ofrecer_petra_at IS NOT NULL "
             "                          THEN 1 ELSE 0 END), 0) AS n_op, "
-            "       COALESCE(SUM(CASE WHEN i.activo AND i.ofrecer_credito_at IS NOT NULL "
+            "       COALESCE(SUM(CASE WHEN i.activo AND sg.ofrecer_credito_at IS NOT NULL "
             "                          THEN 1 ELSE 0 END), 0) AS n_cr, "
-            "       COALESCE(SUM(CASE WHEN i.activo AND i.mandato_at IS NOT NULL "
+            "       COALESCE(SUM(CASE WHEN i.activo AND sg.mandato_at IS NOT NULL "
             "                          THEN 1 ELSE 0 END), 0) AS n_mn "
             "  FROM conjuntos_visitante c "
             "  LEFT JOIN inmuebles_visitante i ON i.conjunto_id = c.id "
+            "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
             " GROUP BY c.id "
             " ORDER BY c.codigo NULLS LAST, c.id")
     activos = [c for c in conjuntos if (c.get("act") or 0) > 0]
@@ -7387,6 +7399,7 @@ def panel_v2_usuario(tel):
             "       i.activo, i.creado_en, "
             "       cv.codigo AS conjunto_codigo, cv.nombre AS conjunto_nombre "
             "  FROM inmuebles_visitante i "
+            "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = i.id "
             "  LEFT JOIN conjuntos_visitante cv ON cv.id = i.conjunto_id "
             " WHERE i.propietario_telefono = %s "
             " ORDER BY i.creado_en DESC LIMIT 100", (tel,))
@@ -7558,9 +7571,10 @@ def panel_v2_activos():
         inmuebles = _rows(conn,
             "SELECT id, conjunto_id, activo, propietario_telefono, creado_en, "
             "       m2, precio, "
-            "       bienvenida_at, datos_confirmado_at, "
-            "       ofrecer_petra_at, mandato_at "
-            "  FROM inmuebles_visitante")
+            "       sg.bienvenida_at, sg.datos_confirmado_at, "
+            "       sg.ofrecer_petra_at, sg.mandato_at "
+            "  FROM inmuebles_visitante "
+            "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id ")
         bv_rows = []
         if _bv_slot:
             try:
@@ -9279,11 +9293,13 @@ def _check_embudo():
                 "SELECT COUNT(*) FROM inmuebles_visitante WHERE activo=TRUE"
             ).fetchone()[0] or 0
             confirmados = conn.execute(
-                "SELECT COUNT(*) FROM inmuebles_visitante WHERE activo=TRUE "
-                "AND datos_confirmado_at IS NOT NULL").fetchone()[0] or 0
+                "SELECT COUNT(*) FROM inmuebles_visitante "
+                "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id WHERE activo=TRUE "
+                "AND sg.datos_confirmado_at IS NOT NULL").fetchone()[0] or 0
             mandatos = conn.execute(
-                "SELECT COUNT(*) FROM inmuebles_visitante WHERE activo=TRUE "
-                "AND mandato_at IS NOT NULL").fetchone()[0] or 0
+                "SELECT COUNT(*) FROM inmuebles_visitante "
+                "  LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id WHERE activo=TRUE "
+                "AND sg.mandato_at IS NOT NULL").fetchone()[0] or 0
         return {"nombre": "Embudo propietarios",
                 "status": "ok",
                 "detalle": f"{total} activos · {confirmados} confirmados · {mandatos} mandatos",
@@ -9396,19 +9412,20 @@ def _funnel_propietarios():
     sql = """
       SELECT
         COUNT(*) FILTER (WHERE activo)                                          AS total,
-        COUNT(*) FILTER (WHERE activo AND datos_confirmado_at IS NULL)          AS pendiente,
-        COUNT(*) FILTER (WHERE activo AND datos_confirmado_at IS NOT NULL
-                         AND bienvenida_at IS NULL)                             AS confirmado,
-        COUNT(*) FILTER (WHERE activo AND bienvenida_at IS NOT NULL
-                         AND ofrecer_petra_at IS NULL)                          AS bienvenida,
-        COUNT(*) FILTER (WHERE activo AND ofrecer_petra_at IS NOT NULL
-                         AND ofrecer_credito_at IS NULL
-                         AND mandato_at IS NULL)                                AS ofrecer_petra,
-        COUNT(*) FILTER (WHERE activo AND ofrecer_credito_at IS NOT NULL
-                         AND mandato_at IS NULL)                                AS ofrecer_credito,
-        COUNT(*) FILTER (WHERE activo AND mandato_at IS NOT NULL)               AS mandato,
+        COUNT(*) FILTER (WHERE activo AND sg.datos_confirmado_at IS NULL)          AS pendiente,
+        COUNT(*) FILTER (WHERE activo AND sg.datos_confirmado_at IS NOT NULL
+                         AND sg.bienvenida_at IS NULL)                             AS confirmado,
+        COUNT(*) FILTER (WHERE activo AND sg.bienvenida_at IS NOT NULL
+                         AND sg.ofrecer_petra_at IS NULL)                          AS bienvenida,
+        COUNT(*) FILTER (WHERE activo AND sg.ofrecer_petra_at IS NOT NULL
+                         AND sg.ofrecer_credito_at IS NULL
+                         AND sg.mandato_at IS NULL)                                AS ofrecer_petra,
+        COUNT(*) FILTER (WHERE activo AND sg.ofrecer_credito_at IS NOT NULL
+                         AND sg.mandato_at IS NULL)                                AS ofrecer_credito,
+        COUNT(*) FILTER (WHERE activo AND sg.mandato_at IS NOT NULL)               AS mandato,
         COUNT(*) FILTER (WHERE NOT activo)                                      AS desactivados
       FROM inmuebles_visitante
+      LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = inmuebles_visitante.id
     """
     with _db._conexion_directa(timeout=5) as conn:
         r = conn.execute(sql).fetchone()
@@ -9608,12 +9625,13 @@ def _detalle_propietarios():
     sql = """
       SELECT iv.id, iv.tipo, iv.nro, iv.operacion, iv.precio, iv.m2,
              iv.propietario_telefono,
-             iv.datos_confirmado_at, iv.bienvenida_at,
-             iv.ofrecer_petra_at, iv.ofrecer_credito_at, iv.mandato_at,
+             sg.datos_confirmado_at, sg.bienvenida_at,
+             sg.ofrecer_petra_at, sg.ofrecer_credito_at, sg.mandato_at,
              iv.creado_en,
              cv.nombre AS conjunto_nombre,
              cv.codigo AS conjunto_codigo
         FROM inmuebles_visitante iv
+        LEFT JOIN propietarios.seguimiento sg ON sg.inmueble_id = iv.id
         LEFT JOIN conjuntos_visitante cv ON cv.id = iv.conjunto_id
        WHERE iv.activo = TRUE
        ORDER BY iv.creado_en DESC
