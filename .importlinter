@@ -33,6 +33,7 @@ source_modules =
     app.db
     app.panel.flags
     app.petra_wa
+    app.interno
 forbidden_modules =
     app.server
     app.scheduler
