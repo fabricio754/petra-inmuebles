@@ -203,7 +203,13 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    - ✅ 2.3: difusiones del panel (`v2/difusiones/confirmar`) por la misma
      ruta (sin dedupe; el texto queda en `propietarios.mensajes`). Más de 5
      envíos salen en segundo plano cada 2 s.
-   - Siguiente: escrituras del panel en tablas del QR.
+   - ✅ 2.4: API interna del bot QR (`app/petra_visitante/interno.py`):
+     conjuntos (crear/editar/borrar, pasos del QR) e inmuebles (crear,
+     editar, alternar activo/inmobiliaria, gestión Petra, borrar). Primero
+     se despliega la API; el panel la usa en el PR siguiente (el bot tarda
+     más en desplegar que el panel).
+   - Siguiente: el panel usa esa API; después agentes, casos, visitas,
+     anuncios y citas.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
