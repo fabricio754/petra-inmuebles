@@ -204,12 +204,8 @@ def iniciar():
                        minutes=5,
                        id="petra_alertas_metricas",
                        max_instances=1, coalesce=True)
-    # Jobs de propietarios (Kapso): viven en app/propietarios/scheduler.py y
-    # corren en petra-propietarios-prod. Transición: si PROPIETARIOS_ENABLED=1
-    # (default) el bot QR también los registra. En prod está en 0.
-    if os.environ.get("PROPIETARIOS_ENABLED", "1") != "0":
-        from app.propietarios import scheduler as scheduler_propietarios
-        scheduler_propietarios.registrar_jobs(_scheduler)
+    # Los jobs de propietarios (Kapso) corren solo en petra-propietarios-prod
+    # (app/propietarios/scheduler.py).
     _scheduler.start()
     log.info("[Scheduler] Iniciado — healthcheck webhook_queue c/10min, drain log_mensaje spool c/10min, "
              "nudges/citas/kit/tc_queue Petra.")
@@ -1232,18 +1228,3 @@ def _petra_chequear_alertas_metricas():
 # Pipeline inmuebles V2 — avance automático entre etapas vía Kapso
 # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# Compatibilidad: los jobs de propietarios se movieron a
-# app/propietarios/scheduler.py. Se re-exportan para no romper imports viejos.
-from app.propietarios.scheduler import (  # noqa: E402,F401
-    _asistente_tick,
-    _petra_pipeline_inmuebles_avanzar,
-    _reconciliar_bienvenidas,
-    _reconciliar_bienvenidas_desde_kapso,
-)
-
-
-def iniciar_propietarios():
-    """Alias legacy. Usar app.propietarios.scheduler.iniciar()."""
-    from app.propietarios import scheduler as scheduler_propietarios
-    scheduler_propietarios.iniciar()

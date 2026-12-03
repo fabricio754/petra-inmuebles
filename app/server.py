@@ -109,56 +109,8 @@ def petra_media_proxy(fname):
     return Response(r.content, status=200, headers=headers)
 
 
-_PROPIETARIOS_ENABLED = os.environ.get("PROPIETARIOS_ENABLED", "1") != "0"
-
-
-@app.route("/webhook/kapso", methods=["GET", "POST"])
-def webhook_kapso():
-    # PROPIETARIOS_ENABLED=0 → este servicio ya no atiende Kapso (lo hace
-    # petra-propietarios-prod). Devolvemos 404 para que Kapso vea que la
-    # URL vieja no responde más y el operador caiga en cuenta rápido si
-    # olvidó actualizar la URL del webhook.
-    if not _PROPIETARIOS_ENABLED:
-        from flask import abort
-        abort(404)
-    """Recibe eventos de Kapso (mensajes entrantes, estados, echoes).
-
-    Por ahora solo loguea el payload completo para que podamos ver el
-    formato real de los eventos y después mapearlos a nuestro schema.
-    Devuelve 200 siempre para que Kapso no reintente.
-    """
-    import logging as _lg
-    log = _lg.getLogger("petra.webhook.kapso")
-
-    if request.method == "GET":
-        # Verificación/handshake: Kapso puede mandar GET para validar que
-        # el endpoint responde. No usamos challenge style de Meta porque
-        # Kapso maneja su propia verificación por secret en POST.
-        return {"ok": True, "endpoint": "/webhook/kapso"}, 200
-
-    try:
-        payload = request.get_json(force=True, silent=True) or {}
-    except Exception:
-        payload = {}
-
-    # Log del evento. Si llega mucho ruido, filtramos por kind acá.
-    try:
-        import json as _json
-        log.info("[kapso webhook] body=%s", _json.dumps(payload)[:2000])
-    except Exception:
-        log.info("[kapso webhook] body=<unparseable>")
-
-    # Mapear el evento al schema interno de mensajes (INSERT o UPDATE
-    # segun corresponda). No bloquea el ack a Kapso: cualquier error se
-    # loguea y devolvemos 200 igual.
-    try:
-        from app import petra_kapso as _k
-        resultado = _k.procesar_webhook(payload)
-        log.info("[kapso webhook] resultado=%s", resultado)
-    except Exception as e:
-        log.exception("[kapso webhook] procesar_webhook excepcion: %s", e)
-
-    return {"ok": True}, 200
+# /webhook/kapso vive solo en petra-propietarios-prod (app/propietarios/server.py).
+# Aquí no está la ruta: una URL vieja de Kapso recibe 404.
 
 
 @app.get("/petra/health_full")
