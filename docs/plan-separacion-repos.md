@@ -164,7 +164,7 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    publicadas de los otros. La DB impide escrituras ajenas. *Verificar
    antes que el plan de Render permite `CREATE ROLE`.*
 3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
-4. Schema `social` para `soy_petra_social_tokens` + usuario propio para
+4. (Paso 1 ✅ migración 010: tabla en `social` + vista en public.) Schema `social` para `soy_petra_social_tokens` + usuario propio para
    `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).
 5. ✅ Borrar `petra_staging_whitelist` (migración 009).
 
