@@ -208,8 +208,11 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      editar, alternar activo/inmobiliaria, gestión Petra, borrar). Primero
      se despliega la API; el panel la usa en el PR siguiente (el bot tarda
      más en desplegar que el panel).
-   - Siguiente: el panel usa esa API; después agentes, casos, visitas,
-     anuncios y citas.
+   - ✅ 2.5: el panel crea/edita/borra conjuntos e inmuebles y marca los
+     pasos del QR por la API del bot; "datos confirmados" va a
+     propietarios. Se borra `/_admin/sembrar-propietarios-dummy` (pisaba
+     teléfonos reales; era una herramienta de staging).
+   - Siguiente: agentes, casos, visitas, anuncios, citas, nudges.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
