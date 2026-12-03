@@ -235,3 +235,24 @@ def plantillas_enviar():
     return jsonify({"ok": [], "fallos": [], "sin_telefono": sin_tel,
                     "encolado": True, "encolados": len(lote),
                     "delay_segundos": cfg["espaciado"]})
+
+
+@interno_bp.post("/plantillas/prueba")
+@requiere_token
+def plantillas_prueba():
+    """Envía UNA plantilla a un teléfono cualquiera (diagnóstico del panel).
+    Body: {"to": "57...", "template": "...", "language": "es_ES"}"""
+    d = request.get_json(silent=True) or {}
+    to = (d.get("to") or "").strip()
+    tpl = (d.get("template") or "").strip()
+    if not to or not tpl:
+        return jsonify({"error": "faltan_datos"}), 400
+    from app.propietarios import petra_kapso as k
+    if not k._is_ready():
+        return jsonify({"error": "kapso_no_configurado",
+                        "msg": "Faltan env vars KAPSO_API_KEY, KAPSO_BASE_URL "
+                               "o KAPSO_PHONE_NUMBER_ID"}), 503
+    r = k.send_template(to=to, template_name=tpl,
+                        language=(d.get("language") or "es_ES").strip() or "es_ES")
+    log.info("[interno] plantilla de prueba %s → %s: ok=%s", tpl, to[-4:], r.get("ok"))
+    return jsonify(r), (200 if r.get("ok") else 502)
