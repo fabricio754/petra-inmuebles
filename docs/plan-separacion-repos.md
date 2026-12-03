@@ -196,8 +196,12 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      expone `/interno/v1/seguimiento/<id>/marcar|limpiar`; el panel ya no
      escribe las etapas del embudo directo. Despliegue: primero
      propietarios (deploy manual), después el panel.
-   - Siguiente: `enviar-etapa` (envío Kapso + `petra_bienvenidas_enviadas`)
-     pasa a propietarios; después las escrituras del panel en tablas del QR.
+   - ✅ 2.2: `POST /interno/v1/plantillas/enviar` en propietarios (envío
+     Kapso, dedupe por teléfono+conjunto, marca la etapa, registra el wamid
+     en `petra_bienvenidas_enviadas`; >5 envíos en segundo plano). El panel
+     (`enviar-etapa`) solo resuelve plantilla, número y variables.
+   - Siguiente: difusiones del panel por la misma ruta; después las
+     escrituras del panel en tablas del QR.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
