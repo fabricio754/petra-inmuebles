@@ -86,3 +86,31 @@ def test_ruta_existe(srv, metodo, ruta, origen):
         pytest.fail(f"{origen}: {metodo} {ruta} no existe en el servicio {srv}")
     except MethodNotAllowed:
         pytest.fail(f"{origen}: {ruta} existe en {srv} pero no acepta {metodo}")
+
+
+# --- Contrato compartido entre repos (Fase 4) ---------------------------------
+# contrato/interno_v1.json lista las rutas que usa el panel. Cada repo tiene
+# una copia: el que sirve la ruta prueba que exista; el panel, que no use
+# ninguna fuera del contrato.
+import json  # noqa: E402
+
+CONTRATO = Path(__file__).resolve().parent.parent / "contrato" / "interno_v1.json"
+
+
+def _contrato():
+    datos = json.loads(CONTRATO.read_text(encoding="utf-8"))
+    return {(r["servicio"], r["metodo"], r["ruta"]) for r in datos["rutas"]}
+
+
+def test_contrato_al_dia_con_el_panel():
+    usadas = {(s, m, r) for s, m, r, _ in _llamadas()}
+    faltan = sorted(usadas - _contrato())
+    sobran = sorted(_contrato() - usadas)
+    assert not faltan and not sobran, (
+        f"Actualizá contrato/interno_v1.json. Faltan: {faltan}. Sobran: {sobran}")
+
+
+@pytest.mark.parametrize("srv,metodo,ruta", sorted(_contrato()))
+def test_contrato_ruta_existe(srv, metodo, ruta):
+    adapter = _apps()[srv].url_map.bind("localhost")
+    adapter.match(PREFIJO + ruta, method=metodo)

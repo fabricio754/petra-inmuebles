@@ -329,19 +329,27 @@ Rollback: borrar el Pre-Deploy Command o los Build Filters (vuelve a lo de
 antes). El arranque del bot sigue aplicando schema.sql + migraciones igual
 (idempotente), así que el pre-deploy es una red extra, no un reemplazo.
 
-### Fase 4 — Separar repos (mecánico, ~1 día)
+### Fase 4 — Separar repos
 
-Con Fases 0–3 cumplidas cada carpeta ya es autónoma:
-1. `git filter-repo` por carpeta → `petra-propietarios`, `petra-panel`
-   (con historial). `petra-inmuebles` queda como QR.
-2. `app/comun/` (DB, flags, logging: código chico) se **copia** en cada
-   repo. Nada de lógica de negocio compartida.
-3. Servicio nuevo en Render por repo, prueba en paralelo, cambio de
-   webhook Kapso / dominio `panel.soypetra.com`, viejo suspendido 1 semana
-   como rollback.
+Cada servicio con su repo privado: `petra-inmuebles` (bot QR, dueño del
+schema), `petra-propietarios`, `petra-panel`.
 
-En este punto se puede decidir quedarse en monorepo: el resultado
-operativo es el mismo.
+- ✅ 4.1: `contrato/interno_v1.json`: rutas `/interno/v1` que usa el panel,
+  copia idéntica en los 3 repos. El repo que sirve una ruta prueba que
+  exista; el panel prueba que no llame nada fuera del contrato.
+- 4.2: repos nuevos con historial (`git filter-repo` por rutas), CI propio
+  (pytest + import-linter), `CLAUDE.md` y `COMUN.md`. El código común
+  (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`,
+  `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) se **copia**; el dueño
+  es `petra-inmuebles` y `scripts/comparar_comun.sh` muestra diferencias.
+  Mismos módulos y start commands: nada cambia en Render salvo el repo.
+- 4.3 (Fabricio): crear los repos vacíos y privados, dar acceso a la app de
+  Claude y a Render, y en Render cambiar el repo de `petra-propietarios-prod`
+  y `petra-panel-prod` (Settings → Repository) y borrar sus Build Filters.
+  Sin servicios nuevos: mismas variables, dominio y webhook de Kapso.
+  Rollback = volver a apuntar al repo `petra-inmuebles`.
+- 4.4: una semana después, borrar de `petra-inmuebles` el código de panel y
+  propietarios (y su copia del contrato queda solo para las rutas del bot).
 
 ---
 
