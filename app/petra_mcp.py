@@ -14,6 +14,8 @@ import json
 import logging
 import os
 
+import psycopg
+
 from flask import Blueprint, Response, jsonify, request
 
 from app import db as _db
@@ -232,9 +234,12 @@ _TOOLS = [
     {
         "name": "actualizar_media_tipo",
         "description": (
-            "Cambia el campo `tipo` de una media ya subida. Útil cuando Del Mar "
-            "ve que una foto se categorizó mal (ej. estaba como foto_conjunto y en "
-            "realidad es foto del QR instalado)."
+            "Cambia el `tipo`, la `nota` o el inmueble de una media ya subida. "
+            "Útil cuando una foto se categorizó mal (ej. estaba como "
+            "foto_conjunto y en realidad es foto del QR instalado) o quedó en "
+            "el inmueble equivocado. codigo_inmueble debe ser del mismo "
+            "conjunto (\"\" la desliga del inmueble). Para pasarla a otro "
+            "conjunto usar mover_media."
         ),
         "inputSchema": {
             "type": "object",
@@ -256,8 +261,12 @@ _TOOLS = [
                     "type": "string",
                     "description": "Opcional: reemplaza la nota existente.",
                 },
+                "codigo_inmueble": {
+                    "type": "string",
+                    "description": "Opcional: inmueble del mismo conjunto, ej. 'P0165'. \"\" = ninguno.",
+                },
             },
-            "required": ["media_id", "tipo"],
+            "required": ["media_id"],
         },
     },
     {
@@ -438,7 +447,8 @@ _TOOLS = [
         "description": (
             "Edita un inmueble. Campos: tipo, nro, operacion, habitaciones, "
             "banos, m2, precio, admin_valor, admin_incluida, "
-            "propietario_telefono, activo (false = despublicado)."
+            "propietario_telefono (uno solo), activo (false = despublicado). "
+            "Para cambiarlo de conjunto usar mover_inmueble."
         ),
         "inputSchema": {
             "type": "object",
@@ -536,7 +546,107 @@ _TOOLS = [
                 "hasta": {"type": "string", "description": "Fecha del incentivo <= (YYYY-MM-DD)."},
                 "codigo_conjunto": {"type": "string"},
                 "tipo": {"type": "string"},
+                "incluir_anulados": {"type": "boolean",
+                                     "description": "Mostrar también los anulados (no suman en los totales)."},
             },
+        },
+    },
+    {
+        "name": "actualizar_incentivo",
+        "description": "Edita el valor y/o la nota de un incentivo.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "incentivo_id": {"type": "integer"},
+                "valor": {"type": "integer", "description": "En pesos."},
+                "nota": {"type": "string", "description": "Reemplaza la nota (\"\" la borra)."},
+            },
+            "required": ["incentivo_id"],
+        },
+    },
+    {
+        "name": "anular_incentivo",
+        "description": (
+            "Anula un incentivo registrado por error: queda en el historial "
+            "pero sale de los totales y deja registrar otro igual. "
+            "deshacer=true lo vuelve a dejar vigente."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "incentivo_id": {"type": "integer"},
+                "motivo": {"type": "string"},
+                "deshacer": {"type": "boolean"},
+            },
+            "required": ["incentivo_id"],
+        },
+    },
+    {
+        "name": "borrar_media",
+        "description": (
+            "Borra DEFINITIVAMENTE una media: el registro y el archivo en el "
+            "repo de media (si ningún otro registro usa el mismo archivo). "
+            "Pide confirm=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "media_id": {"type": "integer"},
+                "confirm": {"type": "boolean"},
+            },
+            "required": ["media_id", "confirm"],
+        },
+    },
+    {
+        "name": "mover_media",
+        "description": (
+            "Pasa una media a otro conjunto y/o inmueble. codigo_inmueble "
+            "(opcional) debe ser del conjunto nuevo; si no se pasa y el "
+            "inmueble actual no es de ese conjunto, queda sin inmueble. El "
+            "archivo no se mueve (la URL sigue igual)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "media_id": {"type": "integer"},
+                "codigo_conjunto_nuevo": {"type": "string"},
+                "codigo_inmueble": {"type": "string", "description": "Ej. 'P0165'. \"\" = ninguno."},
+            },
+            "required": ["media_id", "codigo_conjunto_nuevo"],
+        },
+    },
+    {
+        "name": "borrar_inmueble",
+        "description": (
+            "Borra DEFINITIVAMENTE un inmueble (para despublicar usar "
+            "desactivar_inmueble). Su media queda en el conjunto, sin "
+            "inmueble; sus incentivos quedan sin inmueble. Si tiene "
+            "interesados registrados (se borrarían con él) pide forzar=true. "
+            "Pide confirm=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "codigo_inmueble": {"type": "string"},
+                "confirm": {"type": "boolean"},
+                "forzar": {"type": "boolean"},
+            },
+            "required": ["codigo_inmueble", "confirm"],
+        },
+    },
+    {
+        "name": "mover_inmueble",
+        "description": (
+            "Pasa un inmueble a otro conjunto conservando todos sus datos. Su "
+            "media y sus incentivos se van con él."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "codigo_inmueble": {"type": "string"},
+                "codigo_conjunto_nuevo": {"type": "string"},
+            },
+            "required": ["codigo_inmueble", "codigo_conjunto_nuevo"],
         },
     },
 ]
@@ -1086,29 +1196,160 @@ def _t_actualizar_media_tipo(args):
         mid = int(args.get("media_id") or 0)
     except (TypeError, ValueError):
         return {"error": "media_id invalido"}
-    tipo = (args.get("tipo") or "").strip()
-    nota = args.get("nota")
     if not mid:
         return {"error": "falta media_id"}
-    if tipo not in _MEDIA_TIPOS_VALIDOS:
+    tipo = (args.get("tipo") or "").strip()
+    nota = args.get("nota")
+    cod_inm = args.get("codigo_inmueble")
+    if not tipo and nota is None and cod_inm is None:
+        return {"error": "nada_que_cambiar: pasá tipo, nota o codigo_inmueble"}
+    if tipo and tipo not in _MEDIA_TIPOS_VALIDOS:
         return {"error": f"tipo_invalido:{tipo}",
                 "validos": sorted(_MEDIA_TIPOS_VALIDOS)}
+    sets, params = [], []
     with _db._conexion_directa(timeout=10) as conn:
         row = conn.execute(
-            "SELECT id FROM qr.petra_conjunto_media WHERE id = %s", (mid,)
+            "SELECT conjunto_id FROM qr.petra_conjunto_media WHERE id = %s", (mid,)
         ).fetchone()
         if not row:
             return {"error": f"media_no_encontrada:{mid}"}
+        if tipo:
+            sets.append("tipo = %s")
+            params.append(tipo)
         if nota is not None:
-            conn.execute(
-                "UPDATE qr.petra_conjunto_media SET tipo = %s, nota = %s WHERE id = %s",
-                (tipo, nota, mid))
-        else:
-            conn.execute(
-                "UPDATE qr.petra_conjunto_media SET tipo = %s WHERE id = %s",
-                (tipo, mid))
+            sets.append("nota = %s")
+            params.append(nota)
+        if cod_inm is not None:
+            iid = None
+            if str(cod_inm).strip():
+                iid, err = _inmueble_de_conjunto(conn, cod_inm, row[0])
+                if err:
+                    return err
+            sets.append("inmueble_id = %s")
+            params.append(iid)
+        conn.execute(f"UPDATE qr.petra_conjunto_media SET {', '.join(sets)} WHERE id = %s",
+                     (*params, mid))
+        r = conn.execute("SELECT tipo, nota, inmueble_id FROM qr.petra_conjunto_media "
+                         "WHERE id = %s", (mid,)).fetchone()
         conn.commit()
-    return {"ok": True, "media_id": mid, "tipo": tipo}
+    return {"ok": True, "media_id": mid, "tipo": r[0], "nota": r[1],
+            "codigo_inmueble": _codigo_inmueble(r[2]) if r[2] else None}
+
+
+def _inmueble_de_conjunto(conn, cod_inm, conjunto_id):
+    """(id, None) si el inmueble existe y es del conjunto; (None, error) si no."""
+    iid = _id_inmueble(conn, cod_inm)
+    if not iid:
+        return None, {"error": f"inmueble_no_encontrado:{cod_inm}"}
+    cid = conn.execute("SELECT conjunto_id FROM inmuebles_visitante WHERE id = %s",
+                       (iid,)).fetchone()[0]
+    if cid != conjunto_id:
+        cod = conn.execute("SELECT codigo FROM conjuntos_visitante WHERE id = %s",
+                           (cid,)).fetchone()
+        return None, {"error": "inmueble_de_otro_conjunto",
+                      "codigo_inmueble": _codigo_inmueble(iid),
+                      "su_conjunto": cod[0] if cod else None}
+    return iid, None
+
+
+def _media_repo():
+    """(repo, branch, token) del repo de media (petra-videos), o None."""
+    repo = os.environ.get("GITHUB_MEDIA_REPO", "").strip()
+    token = os.environ.get("GITHUB_MEDIA_TOKEN", "").strip()
+    branch = os.environ.get("GITHUB_MEDIA_BRANCH", "").strip() or "main"
+    return (repo, branch, token) if repo and token else None
+
+
+def _borrar_archivo_media(url):
+    """Borra del repo de media el archivo de `url`. Devuelve 'borrado',
+    'no_existia', 'no_es_del_repo' o 'error:<detalle>'."""
+    import requests as _rq
+    cfg = _media_repo()
+    if not cfg:
+        return "error:falta_config_repo_media"
+    repo, branch, token = cfg
+    prefijo = f"https://raw.githubusercontent.com/{repo}/{branch}/"
+    if not (url or "").startswith(prefijo):
+        return "no_es_del_repo"
+    path = url[len(prefijo):].split("?")[0]
+    api = f"https://api.github.com/repos/{repo}/contents/{path}"
+    h = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+         "X-GitHub-Api-Version": "2022-11-28"}
+    try:
+        r = _rq.get(api, params={"ref": branch}, headers=h, timeout=20)
+        if r.status_code == 404:
+            return "no_existia"
+        if not r.ok:
+            return f"error:github_get_{r.status_code}"
+        r = _rq.delete(api, headers=h, timeout=30, json={
+            "message": f"borrar media: {path}", "sha": r.json().get("sha"),
+            "branch": branch})
+    except Exception as e:
+        return f"error:{type(e).__name__}"
+    if r.status_code == 404:
+        return "no_existia"
+    return "borrado" if r.ok else f"error:github_delete_{r.status_code}"
+
+
+def _t_borrar_media(args):
+    if args.get("confirm") is not True:
+        return {"error": "falta confirm=true (el borrado es definitivo)"}
+    try:
+        mid = int(args.get("media_id") or 0)
+    except (TypeError, ValueError):
+        return {"error": "media_id invalido"}
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute("SELECT url FROM qr.petra_conjunto_media WHERE id = %s",
+                           (mid,)).fetchone()
+        if not row:
+            return {"error": f"media_no_encontrada:{mid}"}
+        url = row[0]
+        otros = conn.execute("SELECT count(*) FROM qr.petra_conjunto_media "
+                             "WHERE url = %s AND id <> %s", (url, mid)).fetchone()[0]
+    # Primero el archivo: si GitHub falla, el registro queda y se puede reintentar.
+    archivo = "compartido_no_se_borra" if otros else _borrar_archivo_media(url)
+    if archivo.startswith("error:"):
+        return {"error": f"no_pude_borrar_el_archivo:{archivo[6:]}", "media_id": mid}
+    with _db._conexion_directa(timeout=10) as conn:
+        conn.execute("DELETE FROM qr.petra_conjunto_media WHERE id = %s", (mid,))
+        conn.commit()
+    log.info("[mcp] borrar_media id=%s archivo=%s", mid, archivo)
+    return {"ok": True, "media_id": mid, "archivo": archivo}
+
+
+def _t_mover_media(args):
+    try:
+        mid = int(args.get("media_id") or 0)
+    except (TypeError, ValueError):
+        return {"error": "media_id invalido"}
+    cod = (args.get("codigo_conjunto_nuevo") or "").strip()
+    cod_inm = args.get("codigo_inmueble")
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute("SELECT inmueble_id FROM qr.petra_conjunto_media WHERE id = %s",
+                           (mid,)).fetchone()
+        if not row:
+            return {"error": f"media_no_encontrada:{mid}"}
+        c = conn.execute("SELECT id FROM conjuntos_visitante WHERE codigo = %s",
+                         (cod,)).fetchone()
+        if not c:
+            return {"error": f"conjunto_no_encontrado:{cod}"}
+        if cod_inm is not None and str(cod_inm).strip():
+            iid, err = _inmueble_de_conjunto(conn, cod_inm, c[0])
+            if err:
+                return err
+        elif cod_inm is not None:
+            iid = None
+        else:
+            iid = row[0]
+            if iid and conn.execute("SELECT conjunto_id FROM inmuebles_visitante "
+                                    "WHERE id = %s", (iid,)).fetchone()[0] != c[0]:
+                iid = None
+        conn.execute("UPDATE qr.petra_conjunto_media SET conjunto_id = %s, inmueble_id = %s "
+                     "WHERE id = %s", (c[0], iid, mid))
+        conn.commit()
+    log.info("[mcp] mover_media id=%s conjunto=%s inmueble=%s", mid, cod, iid)
+    return {"ok": True, "media_id": mid, "codigo_conjunto": cod,
+            "codigo_inmueble": _codigo_inmueble(iid) if iid else None}
 
 
 def _t_cambiar_telefono_agente(args):
@@ -1376,8 +1617,8 @@ def _t_ficha_inmueble(args):
         cur = conn.execute(
             "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, "
             "       i.habitaciones, i.banos, i.m2, i.precio, i.admin_valor, "
-            "       i.admin_incluida, i.propietario_telefono, i.activo, i.fuente, "
-            "       i.creado_en "
+            "       i.admin_incluida, i.propietario_telefono, i.activo, "
+            "       i.fuente, i.creado_en "
             "  FROM inmuebles_visitante i "
             "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
             " WHERE i.id = %s", (iid,))
@@ -1435,6 +1676,55 @@ def _t_actualizar_inmueble(args):
 def _t_desactivar_inmueble(args):
     return _t_actualizar_inmueble({"codigo_inmueble": args.get("codigo_inmueble"),
                                    "campos": {"activo": False}})
+
+
+def _t_borrar_inmueble(args):
+    if args.get("confirm") is not True:
+        return {"error": "falta confirm=true (el borrado es definitivo; para "
+                         "despublicar usar desactivar_inmueble)"}
+    with _db._conexion_directa(timeout=10) as conn:
+        iid = _id_inmueble(conn, args.get("codigo_inmueble"))
+        if not iid:
+            return {"error": f"inmueble_no_encontrado:{args.get('codigo_inmueble')}"}
+        n = conn.execute(
+            "SELECT (SELECT count(*) FROM qr.petra_conjunto_media WHERE inmueble_id = %s), "
+            "       (SELECT count(*) FROM qr.visitante_contactos WHERE inmueble_id = %s), "
+            "       (SELECT count(*) FROM qr.agente_incentivos WHERE inmueble_id = %s)",
+            (iid, iid, iid)).fetchone()
+        afectados = {"media_desligada": n[0], "interesados_borrados": n[1],
+                     "incentivos_desligados": n[2]}
+        if n[1] and not args.get("forzar"):
+            return {"error": "tiene_interesados: se borrarían con el inmueble; "
+                             "usar forzar=true o desactivar_inmueble",
+                    "codigo_inmueble": _codigo_inmueble(iid), **afectados}
+        conn.execute("UPDATE qr.petra_conjunto_media SET inmueble_id = NULL "
+                     "WHERE inmueble_id = %s", (iid,))
+        conn.execute("DELETE FROM inmuebles_visitante WHERE id = %s", (iid,))
+        conn.commit()
+    log.info("[mcp] borrar_inmueble id=%s %s", iid, afectados)
+    return {"ok": True, "codigo_inmueble": _codigo_inmueble(iid), **afectados}
+
+
+def _t_mover_inmueble(args):
+    cod = (args.get("codigo_conjunto_nuevo") or "").strip()
+    with _db._conexion_directa(timeout=10) as conn:
+        iid = _id_inmueble(conn, args.get("codigo_inmueble"))
+        if not iid:
+            return {"error": f"inmueble_no_encontrado:{args.get('codigo_inmueble')}"}
+        c = conn.execute("SELECT id FROM conjuntos_visitante WHERE codigo = %s",
+                         (cod,)).fetchone()
+        if not c:
+            return {"error": f"conjunto_no_encontrado:{cod}"}
+        conn.execute("UPDATE inmuebles_visitante SET conjunto_id = %s WHERE id = %s",
+                     (c[0], iid))
+        media = conn.execute("UPDATE qr.petra_conjunto_media SET conjunto_id = %s "
+                             "WHERE inmueble_id = %s", (c[0], iid)).rowcount
+        inc = conn.execute("UPDATE qr.agente_incentivos SET conjunto_id = %s "
+                           "WHERE inmueble_id = %s", (c[0], iid)).rowcount
+        conn.commit()
+    log.info("[mcp] mover_inmueble id=%s conjunto=%s", iid, cod)
+    return {"ok": True, "codigo_inmueble": _codigo_inmueble(iid), "codigo_conjunto": cod,
+            "media_movida": media, "incentivos_movidos": inc}
 
 
 # ---------------------------------------------------------------------------
@@ -1576,22 +1866,22 @@ def _t_registrar_incentivo(args):
         # resto se avisa y se puede forzar.
         if tipo == "libro_anuncios":
             dup = conn.execute(
-                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s AND anulado_en IS NULL "
                 "   AND conjunto_id = %s AND periodo = %s", (tipo, conjunto_id, periodo)).fetchone()
         elif tipo == "referir_agente":
             dup = conn.execute(
-                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s AND anulado_en IS NULL "
                 "   AND referida_telefono = %s", (tipo, referida)).fetchone()
         elif args.get("forzar"):
             dup = None
         elif tipo == "visita_inmueble":
             dup = conn.execute(
-                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s AND anulado_en IS NULL "
                 "   AND inmueble_id = %s AND contacto_id = %s AND fecha = %s",
                 (tipo, inmueble_id, agente[0], fecha)).fetchone()
         else:
             dup = conn.execute(
-                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s "
+                "SELECT id FROM qr.agente_incentivos WHERE tipo = %s AND anulado_en IS NULL "
                 "   AND conjunto_id = %s", (tipo, conjunto_id)).fetchone()
         if dup:
             return {"error": "ya_existe", "incentivo_id": dup[0]}
@@ -1631,7 +1921,7 @@ def _t_marcar_incentivo_pagado(args):
     with _db._conexion_directa(timeout=10) as conn:
         rows = conn.execute(
             "UPDATE qr.agente_incentivos SET pagado_en = %s WHERE id = ANY(%s) "
-            "RETURNING id, valor", (fecha_pago, ids)).fetchall()
+            "   AND anulado_en IS NULL RETURNING id, valor", (fecha_pago, ids)).fetchall()
         conn.commit()
     hechos = sorted(r[0] for r in rows)
     out = {"ok": bool(hechos), "actualizados": hechos,
@@ -1639,7 +1929,7 @@ def _t_marcar_incentivo_pagado(args):
            "fecha_pago": fecha_pago.isoformat() if fecha_pago else None}
     faltan = [i for i in ids if i not in hechos]
     if faltan:
-        out["no_encontrados"] = faltan
+        out["no_encontrados_o_anulados"] = faltan
     return out
 
 
@@ -1670,9 +1960,12 @@ def _t_listar_incentivos(args):
         if args.get("tipo"):
             where.append("i.tipo = %s")
             params.append(str(args.get("tipo")).strip())
+        if not args.get("incluir_anulados"):
+            where.append("i.anulado_en IS NULL")
         rows = conn.execute(
             "SELECT i.id, i.telefono, c.nombre, i.tipo, cv.codigo, i.inmueble_id, "
-            "       i.referida_telefono, i.fecha, i.periodo, i.valor, i.nota, i.pagado_en "
+            "       i.referida_telefono, i.fecha, i.periodo, i.valor, i.nota, i.pagado_en, "
+            "       i.anulado_en, i.anulado_motivo "
             "  FROM qr.agente_incentivos i "
             "  LEFT JOIN petra_contactos c ON c.id = i.contacto_id "
             "  LEFT JOIN conjuntos_visitante cv ON cv.id = i.conjunto_id "
@@ -1689,6 +1982,10 @@ def _t_listar_incentivos(args):
             "nota": r[10], "pagado": r[11] is not None,
             "pagado_en": r[11].isoformat() if r[11] else None,
         })
+        if r[12]:
+            items[-1].update(anulado=True, anulado_en=r[12].isoformat(),
+                             anulado_motivo=r[13])
+            continue  # los anulados no suman
         a = por_agente.setdefault(r[1], {"telefono": r[1], "nombre": r[2],
                                           "total": 0, "pagado": 0, "pendiente": 0,
                                           "cantidad": 0})
@@ -1699,6 +1996,61 @@ def _t_listar_incentivos(args):
     return {"count": len(items), "incentivos": items, "por_agente": totales,
             "total_pendiente": sum(a["pendiente"] for a in totales),
             "total_pagado": sum(a["pagado"] for a in totales)}
+
+
+def _t_actualizar_incentivo(args):
+    try:
+        iid = int(args.get("incentivo_id") or 0)
+        valor = _int_o_none(args.get("valor"), "valor")
+    except (TypeError, ValueError) as e:
+        return {"error": str(e) or "incentivo_id invalido"}
+    nota = args.get("nota")
+    if valor is None and nota is None:
+        return {"error": "nada_que_cambiar: pasá valor o nota"}
+    sets, params = [], []
+    if valor is not None:
+        sets.append("valor = %s")
+        params.append(valor)
+    if nota is not None:
+        sets.append("nota = %s")
+        params.append(str(nota).strip() or None)
+    with _db._conexion_directa(timeout=10) as conn:
+        r = conn.execute(f"UPDATE qr.agente_incentivos SET {', '.join(sets)} WHERE id = %s "
+                         "RETURNING id, valor, nota, anulado_en", (*params, iid)).fetchone()
+        conn.commit()
+    if not r:
+        return {"error": f"incentivo_no_encontrado:{iid}"}
+    log.info("[mcp] actualizar_incentivo id=%s", iid)
+    return {"ok": True, "incentivo_id": r[0], "valor": r[1], "nota": r[2],
+            "anulado": r[3] is not None}
+
+
+def _t_anular_incentivo(args):
+    try:
+        iid = int(args.get("incentivo_id") or 0)
+    except (TypeError, ValueError):
+        return {"error": "incentivo_id invalido"}
+    motivo = (args.get("motivo") or "").strip()
+    with _db._conexion_directa(timeout=10) as conn:
+        if args.get("deshacer"):
+            try:
+                r = conn.execute(
+                    "UPDATE qr.agente_incentivos SET anulado_en = NULL, anulado_motivo = NULL "
+                    "WHERE id = %s RETURNING id", (iid,)).fetchone()
+            except psycopg.errors.UniqueViolation:
+                return {"error": "ya_hay_otro_vigente_igual"}
+        else:
+            if not motivo:
+                return {"error": "falta motivo"}
+            r = conn.execute(
+                "UPDATE qr.agente_incentivos SET anulado_en = NOW(), anulado_motivo = %s "
+                "WHERE id = %s RETURNING id", (motivo, iid)).fetchone()
+        conn.commit()
+    if not r:
+        return {"error": f"incentivo_no_encontrado:{iid}"}
+    log.info("[mcp] anular_incentivo id=%s deshacer=%s", iid, bool(args.get("deshacer")))
+    return {"ok": True, "incentivo_id": iid, "anulado": not args.get("deshacer"),
+            "motivo": None if args.get("deshacer") else motivo}
 
 
 _TOOL_FNS = {
@@ -1727,6 +2079,12 @@ _TOOL_FNS = {
     "registrar_incentivo": _t_registrar_incentivo,
     "marcar_incentivo_pagado": _t_marcar_incentivo_pagado,
     "listar_incentivos": _t_listar_incentivos,
+    "actualizar_incentivo": _t_actualizar_incentivo,
+    "anular_incentivo": _t_anular_incentivo,
+    "borrar_media": _t_borrar_media,
+    "mover_media": _t_mover_media,
+    "borrar_inmueble": _t_borrar_inmueble,
+    "mover_inmueble": _t_mover_inmueble,
 }
 
 
