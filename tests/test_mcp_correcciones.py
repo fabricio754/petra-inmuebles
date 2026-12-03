@@ -146,11 +146,12 @@ def test_borrar_media(cli, monkeypatch):
 
 
 def test_borrar_archivo_media_github(monkeypatch):
+    """Borra solo de petra-inm; nunca del repo de Soy Petra (petra-videos)."""
     from app import petra_mcp
     import requests
-    monkeypatch.setenv("GITHUB_MEDIA_REPO", "dueno/petra-videos")
-    monkeypatch.setenv("GITHUB_MEDIA_BRANCH", "main")
-    monkeypatch.setenv("GITHUB_MEDIA_TOKEN", "t")
+    monkeypatch.setenv("INM_MEDIA_REPO", "dueno/petra-inm")
+    monkeypatch.setenv("INM_MEDIA_BRANCH", "videos")
+    monkeypatch.setenv("INM_MEDIA_TOKEN", "t")
     pedidos = []
 
     class R:
@@ -163,11 +164,14 @@ def test_borrar_archivo_media_github(monkeypatch):
     monkeypatch.setattr(requests, "get", lambda u, **k: pedidos.append(("GET", u)) or R(200, {"sha": "abc"}))
     monkeypatch.setattr(requests, "delete",
                         lambda u, **k: pedidos.append(("DELETE", u, k["json"]["sha"])) or R(200))
-    url = "https://raw.githubusercontent.com/dueno/petra-videos/main/conjuntos/1024/x.jpg"
+    url = "https://petra-inmuebles.onrender.com/inm-media/conjuntos/1024/x.jpg"
     assert petra_mcp._borrar_archivo_media(url) == "borrado"
-    api = "https://api.github.com/repos/dueno/petra-videos/contents/conjuntos/1024/x.jpg"
+    api = "https://api.github.com/repos/dueno/petra-inm/contents/conjuntos/1024/x.jpg"
     assert pedidos == [("GET", api), ("DELETE", api, "abc")]
     assert petra_mcp._borrar_archivo_media("https://otro.test/x.jpg") == "no_es_del_repo"
+    viejo = "https://raw.githubusercontent.com/fabricio754/petra-videos/videos/conjuntos/1024/x.jpg"
+    assert petra_mcp._borrar_archivo_media(viejo) == "no_es_del_repo"
+    assert len(pedidos) == 2
     monkeypatch.setattr(requests, "get", lambda u, **k: R(404))
     assert petra_mcp._borrar_archivo_media(url) == "no_existia"
 

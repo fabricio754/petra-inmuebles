@@ -1080,7 +1080,7 @@ def _inferir_extension(mime, source_url):
 def _t_agregar_media(args):
     import requests as _rq
     import uuid as _uuid
-    from app.petra_panel import _subir_media_a_github
+    from app import media_inm
 
     cod_conj = (args.get("codigo_conjunto") or "").strip()
     url = (args.get("url") or "").strip()
@@ -1128,8 +1128,7 @@ def _t_agregar_media(args):
     # 3) Nombre único y carpeta por conjunto.
     uid = _uuid.uuid4().hex
     filename = f"{uid}.{ext}"
-    folder = f"conjuntos/{cod_conj}"
-    raw_url = _subir_media_a_github(content, filename, folder=folder)
+    raw_url = media_inm.subir(content, f"conjuntos/{cod_conj}/{filename}")
     if not raw_url:
         return {"error": "upload_github_fallo"}
 
@@ -1252,43 +1251,12 @@ def _inmueble_de_conjunto(conn, cod_inm, conjunto_id):
     return iid, None
 
 
-def _media_repo():
-    """(repo, branch, token) del repo de media (petra-videos), o None."""
-    repo = os.environ.get("GITHUB_MEDIA_REPO", "").strip()
-    token = os.environ.get("GITHUB_MEDIA_TOKEN", "").strip()
-    branch = os.environ.get("GITHUB_MEDIA_BRANCH", "").strip() or "main"
-    return (repo, branch, token) if repo and token else None
-
-
 def _borrar_archivo_media(url):
-    """Borra del repo de media el archivo de `url`. Devuelve 'borrado',
-    'no_existia', 'no_es_del_repo' o 'error:<detalle>'."""
-    import requests as _rq
-    cfg = _media_repo()
-    if not cfg:
-        return "error:falta_config_repo_media"
-    repo, branch, token = cfg
-    prefijo = f"https://raw.githubusercontent.com/{repo}/{branch}/"
-    if not (url or "").startswith(prefijo):
-        return "no_es_del_repo"
-    path = url[len(prefijo):].split("?")[0]
-    api = f"https://api.github.com/repos/{repo}/contents/{path}"
-    h = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-         "X-GitHub-Api-Version": "2022-11-28"}
-    try:
-        r = _rq.get(api, params={"ref": branch}, headers=h, timeout=20)
-        if r.status_code == 404:
-            return "no_existia"
-        if not r.ok:
-            return f"error:github_get_{r.status_code}"
-        r = _rq.delete(api, headers=h, timeout=30, json={
-            "message": f"borrar media: {path}", "sha": r.json().get("sha"),
-            "branch": branch})
-    except Exception as e:
-        return f"error:{type(e).__name__}"
-    if r.status_code == 404:
-        return "no_existia"
-    return "borrado" if r.ok else f"error:github_delete_{r.status_code}"
+    """Borra del repo de material INM (petra-inm) el archivo de `url`.
+    Nunca borra del repo de Soy Petra. Devuelve 'borrado', 'no_existia',
+    'no_es_del_repo' o 'error:<detalle>'."""
+    from app import media_inm
+    return media_inm.borrar(url)
 
 
 def _t_borrar_media(args):
