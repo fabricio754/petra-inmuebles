@@ -336,6 +336,29 @@ def _resumen_estados_agentes(conn):
     return out
 
 
+def _fecha_iso(v):
+    import datetime as _dtm
+    try:
+        return _dtm.datetime.fromisoformat(v) if isinstance(v, str) else v
+    except ValueError:
+        return None
+
+
+def _config_agentes():
+    """Textos, reglas de nudges y presets del simulador, desde el bot.
+    Si el bot no responde, listas vacías (la pantalla carga igual)."""
+    c, status = _qr_api("/config/vista", metodo="GET", timeout=10)
+    if status != 200:
+        return {"textos": [], "nudges": [], "presets": []}
+    for t in c.get("textos") or []:
+        t["updated_at"] = _fecha_iso(t.get("updated_at"))
+    for n in c.get("nudges") or []:
+        n["created_at"] = _fecha_iso(n.get("created_at"))
+        n["updated_at"] = _fecha_iso(n.get("updated_at"))
+    return {"textos": c.get("textos") or [], "nudges": c.get("nudges") or [],
+            "presets": c.get("presets") or []}
+
+
 @petra_panel_bp.get("")
 def panel_home():
     _check_token()
@@ -443,16 +466,12 @@ def panel_home():
                    ORDER BY pa.mes_anio DESC, pa.updated_at DESC LIMIT 100"""),
             "kpis": _metricas_piloto(conn),
         }
-    # Textos editables (FASE A). Se cargan por categoría para el panel.
-    from app.petra_agents import textos as _textos_mod
-    textos_lista = _textos_mod.listar_textos()
+    # Textos editables, nudges y presets del simulador: los da el bot.
+    vista = _config_agentes()
+    textos_lista = vista["textos"]
     contexto["textos"] = textos_lista
     contexto["textos_por_categoria"] = _agrupar_textos(textos_lista)
-    # Simulador — presets + textos relacionados de cada estación
-    from app.petra_agents import simulador as _sim_mod
-    from app.petra_agents import textos as _textos_mod
-    todos_textos = _textos_mod.listar_textos()
-    textos_por_clave = {t["clave"]: t for t in todos_textos}
+    textos_por_clave = {t["clave"]: t for t in textos_lista}
     # Carga toda la media_estacion de una vez. Las agrupa por estado (fallback
     # cuando clave_texto es NULL) y por clave de mensaje puntual.
     media_por_estado = {}
@@ -537,7 +556,8 @@ def panel_home():
     except Exception:
         pass
     presets_extended = []
-    for k, v in _sim_mod.PRESETS.items():
+    for v in vista["presets"]:
+        k = v["key"]
         textos_resueltos = []
         for clave in v.get("textos_claves", []):
             t = textos_por_clave.get(clave)
@@ -551,7 +571,7 @@ def panel_home():
                 "botones": botones_por_clave.get(clave, []),
                 "extras": extras_por_clave.get(clave, []),
             })
-        estado_real = _sim_mod.estado_real_del_preset(k)
+        estado_real = v.get("estado_real")
         defaults_est = DEFAULTS_BOTONES_POR_ESTADO.get(estado_real, []) if estado_real else []
         reglas_est = botones_por_estado.get(estado_real, []) if estado_real else []
         ocultos_set = {
@@ -575,10 +595,8 @@ def panel_home():
         })
     contexto["sim_presets"] = presets_extended
     contexto["sim_preset_actual"] = request.args.get("preset") or "nuevo"
-    contexto["sim_estado"] = _sim_mod.estado_actual()
     # Nudges — reglas de remarketing (FASE F)
-    from app.petra_agents import nudges as _nudges_mod
-    contexto["nudges"] = _nudges_mod.listar_reglas(solo_activas=False)
+    contexto["nudges"] = vista["nudges"]
     # Inmuebles capturados por agentes (FASE E)
     with _db._conexion_directa(timeout=10) as conn:
         contexto["inmuebles"] = _rows(conn,
@@ -2503,25 +2521,17 @@ def admin_kit_guia():
 
 
 def _fmt_precio_cop(valor):
-    """Formato $ 1.950.000 — reutiliza textos.formatear_precio del visitante
-    para no divergir del formato que ve el usuario en WhatsApp.
+    """Formato $ 1.950.000 (igual que formatear_precio del bot visitante).
     Devuelve '—' cuando el valor es 0/None (precio no definido)."""
     try:
-        if valor is None or int(valor) == 0:
-            return "—"
+        n = int(valor)
     except (ValueError, TypeError):
-        pass
-    try:
-        from app.petra_visitante.textos import formatear_precio
-        return formatear_precio(valor)
-    except Exception:
-        try:
-            n = int(valor)
-            if n <= 0:
-                return "Sin precio"
-            return "$ " + f"{n:,}".replace(",", ".")
-        except (TypeError, ValueError):
-            return "Sin precio"
+        return "—" if valor is None else "Sin precio"
+    if n == 0:
+        return "—"
+    if n < 0:
+        return "Sin precio"
+    return "$ " + f"{n:,}".replace(",", ".")
 
 
 @petra_panel_bp.get("/v2")
@@ -7006,11 +7016,7 @@ def panel_v2_automatizaciones():
     for f in flags:
         grupos_flags.setdefault(f["categoria"] or "otros", []).append(f)
 
-    try:
-        from app.petra_agents import nudges as _nudges_mod
-        nudges = _nudges_mod.listar_reglas(solo_activas=False)
-    except Exception:
-        nudges = []
+    nudges = _config_agentes()["nudges"]
 
     return render_template(
         "petra_panel_v2_automatizaciones.html",

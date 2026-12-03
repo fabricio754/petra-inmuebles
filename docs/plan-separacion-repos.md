@@ -243,6 +243,11 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    - ✅ 2.12: `GET /interno/v1/config/vista` en el bot (textos, reglas de
      nudges y presets del simulador). Solo API; el panel la usa en 2.13 y
      con eso deja de importar código del bot.
+   - ✅ 2.13: la home del panel y v2/automatizaciones leen `/config/vista`.
+     El panel ya no importa código del bot ni de propietarios; lo vigila
+     el contrato `panel-aislado` de `.importlinter`. Única excepción
+     pendiente: los runners de evals (`app.evals*`) corren dentro del
+     panel; deberían pedirse al bot.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
