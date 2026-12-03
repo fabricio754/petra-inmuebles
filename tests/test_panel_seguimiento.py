@@ -22,11 +22,9 @@ def datos():
         iid = c.execute("INSERT INTO inmuebles_visitante (conjunto_id, operacion, nro, activo, "
                         "propietario_telefono, precio, m2) VALUES (%s,'venta','101',TRUE,%s,5,50) "
                         "RETURNING id", (cid, TEL)).fetchone()[0]
-        # Solo en la tabla nueva: el panel tiene que verlo igual.
-        c.execute("ALTER TABLE propietarios.seguimiento DISABLE TRIGGER USER")
-        c.execute("UPDATE propietarios.seguimiento SET bienvenida_at=NOW(), "
-                  "datos_confirmado_at=NOW() WHERE inmueble_id=%s", (iid,))
-        c.execute("ALTER TABLE propietarios.seguimiento ENABLE TRIGGER USER")
+        c.execute("INSERT INTO propietarios.seguimiento (inmueble_id, bienvenida_at, "
+                  "datos_confirmado_at) VALUES (%s, NOW(), NOW()) ON CONFLICT (inmueble_id) "
+                  "DO UPDATE SET bienvenida_at=NOW(), datos_confirmado_at=NOW()", (iid,))
         yield cid, iid
         c.execute("DELETE FROM inmuebles_visitante WHERE id=%s", (iid,))
         c.execute("DELETE FROM conjuntos_visitante WHERE id=%s", (cid,))

@@ -53,10 +53,8 @@ def test_crear_y_listar_inmueble(cliente):
     assert lista["total"] == 1
     assert lista["inmuebles"][0]["m2"] == 70
 
-    # queda con su fila de seguimiento (migración 007)
-    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
-        assert c.execute("SELECT 1 FROM propietarios.seguimiento WHERE inmueble_id = %s",
-                         (r["inmueble_id"],)).fetchone()
+    # Sin fila en propietarios.seguimiento hasta que alguien marque una etapa
+    # (desde la 016 el bot no escribe en el schema de propietarios).
 
 
 def test_crear_inmueble_valida(cliente):

@@ -49,7 +49,7 @@ def test_permisos_por_servicio():
             pytest.skip("migración 011 no aplicada")
         c.execute("SELECT public.petra_permisos()")
 
-        upd_inm = "UPDATE inmuebles_visitante SET bienvenida_at = bienvenida_at WHERE false"
+        upd_inm = "UPDATE inmuebles_visitante SET precio = precio WHERE false"
         for rol in ("petra_prop", "petra_panel"):
             assert _permite(c, rol, "SELECT 1 FROM inmuebles_visitante LIMIT 1")
             assert _permite(c, rol, upd_inm)
@@ -72,23 +72,3 @@ def test_permisos_por_servicio():
             assert _permite(c, "petra_social", "SELECT 1 FROM social.soy_petra_social_tokens LIMIT 1")
             for rol in ("petra_prop", "petra_panel"):
                 assert not _permite(c, rol, "SELECT 1 FROM social.soy_petra_social_tokens LIMIT 1")
-
-
-@pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="requiere Postgres")
-def test_panel_edita_inmueble_y_el_trigger_sincroniza():
-    """El panel no escribe en propietarios.*, pero al editar inmuebles_visitante
-    el trigger (SECURITY DEFINER) sigue actualizando el seguimiento."""
-    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
-        if not c.execute("SELECT to_regprocedure('public.petra_permisos()')").fetchone()[0]:
-            pytest.skip("migración 011 no aplicada")
-        fila = c.execute("SELECT i.id FROM inmuebles_visitante i "
-                         "JOIN propietarios.seguimiento s ON s.inmueble_id = i.id LIMIT 1").fetchone()
-        if not fila:
-            pytest.skip("no hay inmuebles con seguimiento")
-        c.execute("SELECT public.petra_permisos()")
-        with pytest.raises(_Deshacer):
-            with c.transaction():
-                c.execute("SET LOCAL ROLE petra_panel")
-                c.execute("UPDATE inmuebles_visitante SET bienvenida_at = bienvenida_at "
-                          "WHERE id = %s", fila)
-                raise _Deshacer

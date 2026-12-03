@@ -251,6 +251,10 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    - ✅ 2.14: el panel lee las etapas del embudo de
      `propietarios.seguimiento` (JOIN `sg`), no de las columnas viejas de
      `inmuebles_visitante`. Ya nadie las lee: la 016 borra triggers y columnas.
+   - ✅ 2.15: migración 016 borra los triggers de la 007 y las 7 columnas
+     viejas de `inmuebles_visitante`. El cron de propietarios crea la fila de
+     seguimiento si falta (antes la creaba el trigger al insertar).
+     `schema.sql` solo crea esas columnas en una DB nueva, antes de la 016.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas

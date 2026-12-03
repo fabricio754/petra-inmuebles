@@ -2295,30 +2295,30 @@ SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS 
 SELECT petra_ddl('petra_disparadores', 'ALTER TABLE %s ADD COLUMN IF NOT EXISTS delay_minutos INT DEFAULT 15');
 
 
--- ============================================================================
--- Embudo de contacto directo a propietarios (via wa.me click-to-chat).
--- 5 etapas secuenciales, cada una marca el timestamp cuando el actor avanza:
---
---  1. datos_confirmado_at   → Sebastián le preguntó al propietario precio/m²
---  2. bienvenida_at         → Fabricio mandó bienvenida + video
---  3. ofrecer_petra_at      → Fabricio ofreció servicios inmobiliarios
---  4. ofrecer_credito_at    → Fabricio ofreció crédito
---  5. mandato_at            → Propietario firmó mandato con Petra (deal)
---
--- Gating en la UI: una etapa solo se habilita cuando la anterior tiene
--- timestamp. Sebastián solo puede avanzar #1; Fabricio las otras 4.
--- ============================================================================
-ALTER TABLE inmuebles_visitante
-  ADD COLUMN IF NOT EXISTS datos_confirmado_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS bienvenida_at       TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS ofrecer_petra_at    TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS ofrecer_credito_at  TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS mandato_at          TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS mandato_nota        TEXT,
-  -- Para columna "Datos" (Sebas): cuándo se le pidió al propietario
-  -- m² y precio. Si NULL → nunca pedido. Si > 7 días sin que lleguen
-  -- los datos → "re-pedir" rojo.
-  ADD COLUMN IF NOT EXISTS datos_pedidos_a_propietario_at TIMESTAMPTZ;
+-- Embudo de contacto a propietarios: las etapas (datos_confirmado_at,
+-- bienvenida_at, ofrecer_*_at, mandato_at...) viven en
+-- propietarios.seguimiento (migraciones 007 y 016), no aquí.
+-- En una DB nueva la 007 copia estas columnas, así que existen hasta que
+-- corre la 016 (que las borra). Después no se vuelven a crear.
+DO $$
+DECLARE
+  hecha BOOLEAN := FALSE;
+BEGIN
+  IF to_regclass('public.schema_migraciones') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.schema_migraciones WHERE version = ''016'')'
+      INTO hecha;
+  END IF;
+  IF NOT hecha THEN
+    ALTER TABLE inmuebles_visitante
+      ADD COLUMN IF NOT EXISTS datos_confirmado_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS bienvenida_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS ofrecer_petra_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS ofrecer_credito_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS mandato_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS mandato_nota TEXT,
+      ADD COLUMN IF NOT EXISTS datos_pedidos_a_propietario_at TIMESTAMPTZ;
+  END IF;
+END $$;
 
 
 -- ============================================================================
