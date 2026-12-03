@@ -275,10 +275,19 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      crons de propietarios (se quitó `PROPIETARIOS_ENABLED`). Kapso apunta
      solo a petra-propietarios-prod (verificado). Contrato `qr-aislado` en
      `.importlinter`.
-3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
-   schema del emisor + consumidor en el receptor (ej. "QR registró un
-   inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
-   externas por ahora: Postgres alcanza.
+3. **Eventos entre bots** (*outbox*): **pospuesto, no hace falta hoy**.
+   El único flujo QR → Propietarios ("QR registró un inmueble" →
+   bienvenida/pipeline) ya funciona sin acoplar código: el cron de
+   propietarios lee `public.inmuebles_visitante` (tabla compartida) y crea
+   su fila en `propietarios.seguimiento`. Retomar si aparece un flujo que
+   necesite reacción inmediata o que el receptor no pueda deducir leyendo
+   tablas compartidas (entonces: tabla `eventos` en el schema del emisor +
+   consumidor en el receptor; Postgres alcanza).
+
+**Estado Fase 2 (2026-12-03): cerrada.** Contratos en `.importlinter`:
+`propietarios-aislado`, `panel-aislado` (sin excepciones) y `qr-aislado`.
+Cada servicio escribe solo en su schema y en `public`; lo demás va por
+`/interno/v1`. Pendiente del lado de Fabricio: `ENABLE_PANEL=0` en el bot.
 
 ### Fase 3 — Operación independiente (riesgo bajo, ~3 PRs)
 
