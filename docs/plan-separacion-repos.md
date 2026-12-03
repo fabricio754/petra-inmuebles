@@ -220,8 +220,13 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    - ✅ 2.7: el panel usa la API 2.6 (ya no escribe casos, visitas,
      anuncios ni metadata de agentes, ni importa petra_core / scheduler /
      router para esas acciones). Si el bot no responde: flash de error.
-   - Siguiente: citas, petra_inmuebles, nudges, kit y el resto de imports
-     del bot en el panel.
+   - ✅ 2.8: API del bot para la configuración de agentes
+     (`app/bot_petra/interno_config.py`): textos editables, mensajes
+     extra, reglas de nudges (y correrlas), botones por estación,
+     simulador y briefing. Los cachés viven en el bot, así que un cambio
+     se ve al instante. Solo API; el panel la usa en 2.9.
+   - Siguiente: 2.9 panel → API 2.8; después citas, petra_inmuebles, kit,
+     disparadores y lo de Kapso.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas

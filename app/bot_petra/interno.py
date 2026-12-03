@@ -201,15 +201,21 @@ def agente_avanzar(cid):
 @requiere_token
 def agente_eliminar(cid):
     """Quita el rol agente_petra, su capacitación y el intent activo.
-    El contacto y su historial de chat se conservan. Idempotente."""
+    Con {"cerrar_sesion": true} cierra también la sesión de chat abierta
+    (reset completo para re-probar el flujo). El contacto y su historial
+    se conservan. Idempotente."""
+    cerrar = bool(_datos().get("cerrar_sesion"))
     with db._conexion_directa(timeout=10) as conn:
         tel = _telefono(conn, cid)
-        conn.execute("DELETE FROM petra_contacto_roles "
-                     "WHERE contacto_id=%s AND rol='agente_petra'", (cid,))
-        for sql, arg in (
-            ("DELETE FROM petra_capacitacion_progreso WHERE contacto_id=%s", cid),
-            ("DELETE FROM petra_intent_activo WHERE telefono=%s", tel),
-        ):
+        n_rol = conn.execute("DELETE FROM petra_contacto_roles "
+                             "WHERE contacto_id=%s AND rol='agente_petra'", (cid,)).rowcount
+        pasos = [("DELETE FROM petra_capacitacion_progreso WHERE contacto_id=%s", cid),
+                 ("DELETE FROM petra_intent_activo WHERE telefono=%s", tel)]
+        if cerrar:
+            pasos.append(("UPDATE petra_sesion_chat SET cerrada_at = NOW(), "
+                          "razon_cierre = 'reset_panel' "
+                          "WHERE telefono = %s AND cerrada_at IS NULL", tel))
+        for sql, arg in pasos:
             if arg is None:
                 continue
             try:
@@ -217,7 +223,7 @@ def agente_eliminar(cid):
                     conn.execute(sql, (arg,))
             except Exception as e:  # tabla opcional
                 log.warning("[interno] agente_eliminar %s: %s", cid, e)
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "rol_eliminado": n_rol})
 
 
 @petra_interno_bp.post("/agentes/<int:cid>/bot-pausado")
