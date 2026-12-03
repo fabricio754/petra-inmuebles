@@ -227,8 +227,15 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      se ve al instante. Solo API; el panel la usa en 2.9.
    - ✅ 2.9: el panel usa la API 2.8 (textos, mensajes extra, nudges,
      botones, simulador, briefing, nudges manuales y reset de agente).
-   - Siguiente: 2.10 API de kits, citas e inmuebles Petra; después
-     disparadores, smoke WhatsApp y lo de Kapso.
+   - ✅ 2.10: API del bot (`app/bot_petra/interno_operacion.py`): kits
+     (despachado, QR cargado, guía), citas, inmuebles Petra (estado, fotos,
+     notas), disparadores (reprogramar/ejecutar), estado del scheduler y
+     smoke de WhatsApp. Solo API; el panel la usa en 2.11. Arregla de paso
+     que cambiar la hora de un disparador en panel.soypetra.com no
+     reprogramaba el cron del bot, y que "Salud" miraba el scheduler del
+     panel (que no corre) en vez del del bot.
+   - Siguiente: 2.11 panel → API 2.10; después lo de Kapso (plantillas y
+     números) y las lecturas que todavía importan módulos del bot.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
