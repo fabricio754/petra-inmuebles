@@ -240,8 +240,9 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      `petra_kapso`. El envío de plantilla de prueba lo hace propietarios
      (`POST /interno/v1/plantillas/prueba`). Despliegue: propietarios a
      mano, el panel solo.
-   - Siguiente: lecturas del panel que todavía importan módulos del bot
-     (textos, simulador, nudges en panel_home / automatizaciones).
+   - ✅ 2.12: `GET /interno/v1/config/vista` en el bot (textos, reglas de
+     nudges y presets del simulador). Solo API; el panel la usa en 2.13 y
+     con eso deja de importar código del bot.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
