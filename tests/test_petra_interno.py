@@ -110,3 +110,16 @@ def test_eliminar(cliente, agente):
     assert cliente.post(url, headers=H).status_code == 200
     assert _meta(agente) is None
     assert cliente.post(url, headers=H).status_code == 200  # idempotente
+
+
+def test_eliminar_cerrando_sesion(cliente, agente):
+    with _db() as c:
+        c.execute("INSERT INTO petra_sesion_chat (telefono) VALUES (%s)", (TEL,))
+    r = cliente.post(f"/interno/v1/agentes/{agente}/eliminar", headers=H,
+                     json={"cerrar_sesion": True})
+    assert r.get_json()["rol_eliminado"] == 1
+    with _db() as c:
+        abiertas = c.execute("SELECT count(*) FROM petra_sesion_chat WHERE telefono=%s "
+                             "AND cerrada_at IS NULL", (TEL,)).fetchone()[0]
+        c.execute("DELETE FROM petra_sesion_chat WHERE telefono=%s", (TEL,))
+    assert abiertas == 0

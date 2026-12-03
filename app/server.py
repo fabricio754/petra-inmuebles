@@ -50,6 +50,8 @@ from app.petra_visitante.interno import qr_interno_bp  # noqa: E402
 app.register_blueprint(qr_interno_bp)
 from app.bot_petra.interno import petra_interno_bp  # noqa: E402
 app.register_blueprint(petra_interno_bp)
+from app.bot_petra.interno_config import petra_config_bp  # noqa: E402
+app.register_blueprint(petra_config_bp)
 # Registra el hook que pre-carga el caché de conjuntos al preparar el pool
 # (antes lo hacía db.py importando el bot; ahora la DB no depende del bot).
 from app.petra_visitante import router as _visitante_router  # noqa: E402,F401
