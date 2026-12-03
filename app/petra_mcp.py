@@ -89,7 +89,11 @@ _TOOLS = [
     },
     {
         "name": "crear_agente",
-        "description": "Da de alta una nueva agente con estado inicial 'pendiente'.",
+        "description": (
+            "Da de alta una agente con estado inicial 'pendiente'. Si el número "
+            "ya existe (p. ej. la persona escribió al bot), le suma el rol de "
+            "agente a esa misma ficha en vez de crear otra."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -354,7 +358,9 @@ _TOOLS = [
         "description": (
             "Migra el teléfono de una agente existente (ej. de un placeholder "
             "'570000000001' al real '573001234567'). Conserva estado, códigos "
-            "asignados y toda la ficha."
+            "asignados y toda la ficha. Si el número nuevo ya es de otra ficha "
+            "(la misma persona como interesada, propietaria...), las fusiona en "
+            "una sola con todos sus roles; si los datos chocan, no cambia nada."
         ),
         "inputSchema": {
             "type": "object",
@@ -849,9 +855,56 @@ def _t_cambiar_estado_agente(args):
     return {"ok": True, "telefono": tel, "estado": estado}
 
 
+def _tel_co(raw):
+    """Teléfono en formato 57XXXXXXXXXX (como los guarda el bot)."""
+    d = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(d) == 10 and d.startswith("3"):
+        d = "57" + d
+    return d
+
+
+def _referencias_contacto(conn):
+    """(tabla, columna) de todas las FK hacia petra_contactos."""
+    return conn.execute(
+        "SELECT k.conrelid::regclass::text, a.attname "
+        "  FROM pg_constraint k "
+        "  JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) "
+        " WHERE k.contype = 'f' AND k.confrelid = ("
+        "   SELECT c.oid FROM pg_class c WHERE c.relname = 'petra_contactos' "
+        "      AND c.relkind = 'r' LIMIT 1)"
+    ).fetchall()
+
+
+def _fusionar_contacto(conn, destino_id, origen_id):
+    """Pasa todo lo del contacto `origen_id` a `destino_id` y borra el origen.
+    Si algún dato choca (ej. los dos tienen el mismo rol), lanza ValueError
+    con la tabla en conflicto; el que llama debe hacer rollback."""
+    for tabla, col in _referencias_contacto(conn):
+        conn.execute("SAVEPOINT fusion")
+        try:
+            conn.execute(f'UPDATE {tabla} SET "{col}" = %s WHERE "{col}" = %s',
+                         (destino_id, origen_id))
+        except psycopg.errors.UniqueViolation:
+            conn.execute("ROLLBACK TO SAVEPOINT fusion")
+            raise ValueError(f"choque_en:{tabla}")
+        conn.execute("RELEASE SAVEPOINT fusion")
+    conn.execute(
+        "UPDATE petra_contactos d SET "
+        "  meta = COALESCE(o.meta, '{}'::jsonb) || COALESCE(d.meta, '{}'::jsonb), "
+        "  email = COALESCE(d.email, o.email), "
+        "  username = COALESCE(d.username, o.username), "
+        "  opt_out = d.opt_out OR o.opt_out, "
+        "  opt_out_at = COALESCE(d.opt_out_at, o.opt_out_at), "
+        "  opt_out_motivo = COALESCE(d.opt_out_motivo, o.opt_out_motivo), "
+        "  updated_at = NOW() "
+        " FROM petra_contactos o WHERE d.id = %s AND o.id = %s",
+        (destino_id, origen_id))
+    conn.execute("DELETE FROM petra_contactos WHERE id = %s", (origen_id,))
+
+
 def _t_crear_agente(args):
     nombre = (args.get("nombre") or "").strip()
-    tel = (args.get("telefono") or "").strip()
+    tel = _tel_co(args.get("telefono"))
     ciudad = (args.get("ciudad") or "").strip()
     if not nombre or not tel:
         return {"error": "falta nombre o telefono"}
@@ -859,6 +912,13 @@ def _t_crear_agente(args):
     if ciudad:
         metadata["ciudad"] = ciudad
     with _db._conexion_directa(timeout=10) as conn:
+        # Una persona = una ficha: si el número ya existe (p. ej. escribió al
+        # bot como interesada), se le suma el rol de agente a esa ficha.
+        previos = conn.execute(
+            "SELECT r.rol FROM petra_contactos c "
+            "  LEFT JOIN petra_contacto_roles r ON r.contacto_id = c.id "
+            " WHERE c.telefono = %s", (tel,)
+        ).fetchall()
         # 1. upsert contacto
         cur = conn.execute(
             "INSERT INTO petra_contactos (telefono, nombre) VALUES (%s, %s) "
@@ -877,7 +937,11 @@ def _t_crear_agente(args):
             (contacto_id, json.dumps(metadata)),
         )
         conn.commit()
-    return {"ok": True, "telefono": tel, "nombre": nombre, "estado": "pendiente"}
+    out = {"ok": True, "telefono": tel, "nombre": nombre, "estado": "pendiente"}
+    if previos:
+        out["ficha_existente"] = True
+        out["otros_roles"] = sorted({r[0] for r in previos if r[0] and r[0] != "agente_petra"})
+    return out
 
 
 def _t_listar_conjuntos(args):
@@ -1321,8 +1385,8 @@ def _t_mover_media(args):
 
 
 def _t_cambiar_telefono_agente(args):
-    actual = (args.get("telefono_actual") or "").strip()
-    nuevo = (args.get("telefono_nuevo") or "").strip()
+    actual = _tel_co(args.get("telefono_actual"))
+    nuevo = _tel_co(args.get("telefono_nuevo"))
     if not actual or not nuevo:
         return {"error": "falta telefono_actual o telefono_nuevo"}
     if actual == nuevo:
@@ -1336,18 +1400,34 @@ def _t_cambiar_telefono_agente(args):
         ).fetchone()
         if not row:
             return {"error": f"agente_actual_no_encontrada:{actual}"}
-        # Verificar que el nuevo no esté en uso.
+        # Si el número nuevo ya es de otra ficha (la misma persona que, p. ej.,
+        # escribió al bot), se fusionan: queda una sola con todos sus roles.
         ya = conn.execute(
             "SELECT id FROM petra_contactos WHERE telefono = %s", (nuevo,)
         ).fetchone()
+        fusionada = None
         if ya:
-            return {"error": f"telefono_nuevo_ya_existe:{nuevo}",
-                    "hint": "Si querés fusionar fichas, primero eliminá o "
-                             "transferí los datos manualmente."}
+            otra_agente = conn.execute(
+                "SELECT 1 FROM petra_contacto_roles WHERE contacto_id = %s "
+                "   AND rol = 'agente_petra'", (ya[0],)
+            ).fetchone()
+            if otra_agente:
+                return {"error": f"telefono_nuevo_es_de_otra_agente:{nuevo}"}
+            try:
+                _fusionar_contacto(conn, row[0], ya[0])
+            except ValueError as e:
+                conn.rollback()
+                return {"error": "no_se_puede_fusionar", "detalle": str(e),
+                        "hint": "Las dos fichas tienen datos que chocan; "
+                                "pedile al administrador que las revise."}
+            fusionada = ya[0]
         conn.execute(
             "UPDATE petra_contactos SET telefono = %s, updated_at = NOW() "
             "WHERE id = %s", (nuevo, row[0]))
         conn.commit()
+    if fusionada:
+        return {"ok": True, "telefono_actual": actual, "telefono_nuevo": nuevo,
+                "fusionada_con_ficha": fusionada}
     return {"ok": True, "telefono_actual": actual, "telefono_nuevo": nuevo}
 
 
