@@ -70,7 +70,7 @@ def kit_enviado(cid):
         try:
             with conn.transaction():
                 qr = conn.execute(
-                    "SELECT e.qr_slug FROM petra_edificios e "
+                    "SELECT e.qr_slug FROM qr.petra_edificios e "
                     "JOIN petra_contacto_roles r ON r.edificio_id = e.id "
                     " AND r.contacto_id = %s AND r.rol = 'agente_petra' "
                     "WHERE e.qr_slug IS NOT NULL LIMIT 1", (cid,)).fetchone()
