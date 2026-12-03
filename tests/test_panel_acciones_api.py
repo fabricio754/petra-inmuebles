@@ -105,3 +105,19 @@ def test_eliminar_y_bot_caido(panel, monkeypatch):
     monkeypatch.setattr(pp._interno, "llamar", caido)
     r = cliente.post("/panel/petra/visita/1/estado", data={**TOK, "estado": "realizada"})
     assert _flash(r) == "error_bot"
+
+
+def test_responder(panel, monkeypatch):
+    cliente, c, cid, llamadas = panel
+    from app import petra_wa
+    enviados = []
+    monkeypatch.setattr(petra_wa, "send_text",
+                        lambda tel, txt: enviados.append((tel, txt)) or {"ok": True})
+    r = cliente.post(f"/panel/petra/agente/{cid}/responder", data={**TOK, "texto": "hola"})
+    assert _flash(r) == "enviado" and enviados == [(TEL, "hola")]
+    assert llamadas[-1] == f"/contactos/{cid}/responder"
+    assert cliente.post("/panel/petra/agente/999999999/responder",
+                        data={**TOK, "texto": "x"}).status_code == 404
+    monkeypatch.setattr(petra_wa, "send_text", lambda tel, txt: {"ok": False})
+    r = cliente.post(f"/panel/petra/agente/{cid}/responder", data={**TOK, "texto": "x"})
+    assert _flash(r).startswith("error")
