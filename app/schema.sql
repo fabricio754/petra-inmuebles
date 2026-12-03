@@ -2390,19 +2390,6 @@ SELECT petra_ddl('petra_paso_eventos', 'CREATE INDEX IF NOT EXISTS petra_paso_ev
 
 
 -- ============================================================================
--- Whitelist para el router staging. Teléfonos que están acá hacen que prod
--- reenvíe sus mensajes a staging para probar código nuevo sin tocar el
--- experimento a propietarios reales.
--- Se edita desde /panel/petra/staging-whitelist (bloque B).
--- ============================================================================
-CREATE TABLE IF NOT EXISTS petra_staging_whitelist (
-  telefono TEXT PRIMARY KEY,
-  nota TEXT,
-  creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-
--- ============================================================================
 -- Templates de campañas WhatsApp (editor en /panel/petra/v2/templates).
 --
 -- Los templates viven acá hasta que se someten a Meta Business Manager.
