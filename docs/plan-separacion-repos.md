@@ -82,7 +82,7 @@ asignando cada cron de `scheduler.py` al servicio que lo corre.
   propio usuario de DB.
 - `one_shot_migrations`: **sí se usa**, dentro de `schema.sql` (guards de
   migraciones viejas). Se queda.
-- `petra_staging_whitelist`: sin uso → borrar en Fase 1.
+- `petra_staging_whitelist`: sin uso → borrada en la migración 009 (2026-12-03).
 
 ### Lecturas cruzadas que se vuelven vistas publicadas
 
@@ -166,7 +166,7 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
 3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
 4. Schema `social` para `soy_petra_social_tokens` + usuario propio para
    `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).
-5. Borrar `petra_staging_whitelist`.
+5. ✅ Borrar `petra_staging_whitelist` (migración 009).
 
 ### Fase 2 — APIs internas y eventos (riesgo medio-alto, ~8 PRs)
 
