@@ -217,8 +217,11 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      mandato, oferta y pago; agentes (avanzar, eliminar, pausar bot,
      reenviar último paso, pedir corregir, revertir capacitación) y correr
      el cron de capacitación. Solo API; el panel la usa en 2.7.
-   - Siguiente: 2.7 panel → API 2.6; después citas, petra_inmuebles,
-     nudges, kit y el resto de imports del bot en el panel.
+   - ✅ 2.7: el panel usa la API 2.6 (ya no escribe casos, visitas,
+     anuncios ni metadata de agentes, ni importa petra_core / scheduler /
+     router para esas acciones). Si el bot no responde: flash de error.
+   - Siguiente: citas, petra_inmuebles, nudges, kit y el resto de imports
+     del bot en el panel.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
