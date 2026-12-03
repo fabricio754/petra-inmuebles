@@ -47,19 +47,13 @@ def test_log_mensaje_va_a_la_tabla_del_servicio(conn):
     assert estados == {"wamid.T014.k": "read", "wamid.T014.qr": "delivered"}
 
 
-def test_puente_para_codigo_viejo(conn):
-    """Código viejo que escribe en `mensajes` (la vista) sigue funcionando."""
-    conn.execute("INSERT INTO mensajes (telefono, direccion, tipo, resumen, wa_msg_id) "
-                 "VALUES (%s, 'IN', 'kapso_text', 'x', 'wamid.T014.p1'), "
-                 "       (%s, 'in', 'text', 'y', 'wamid.T014.p2')", (TEL, TEL))
-    assert _donde(conn, "wamid.T014.p1") == (0, 1)
-    assert _donde(conn, "wamid.T014.p2") == (1, 0)
-    conn.execute("UPDATE mensajes SET estado_entrega='sent' WHERE telefono=%s", (TEL,))
-    assert conn.execute("SELECT count(*) FROM mensajes WHERE telefono=%s "
-                        "AND estado_entrega='sent'", (TEL,)).fetchone()[0] == 2
-    conn.execute("DELETE FROM mensajes WHERE telefono=%s", (TEL,))
-    assert conn.execute("SELECT count(*) FROM mensajes WHERE telefono=%s",
-                        (TEL,)).fetchone()[0] == 0
+def test_vista_solo_lectura(conn):
+    """017: sin puente, nadie escribe a través de la vista `mensajes`."""
+    assert not conn.execute(
+        "SELECT 1 FROM pg_trigger WHERE tgname = 'mensajes_puente'").fetchone()
+    with pytest.raises(psycopg.Error):
+        conn.execute("INSERT INTO mensajes (telefono, direccion, tipo) "
+                     "VALUES (%s, 'in', 'text')", (TEL,))
 
 
 def test_permisos_mensajes(conn):
@@ -70,7 +64,11 @@ def test_permisos_mensajes(conn):
     ins_q = f"INSERT INTO qr.mensajes (telefono, direccion, tipo) VALUES ('{TEL}', 'in', 'text')"
     assert _permite(conn, "petra_prop", ins_k)
     assert not _permite(conn, "petra_prop", ins_q)
-    assert _permite(conn, "petra_panel", ins_q)          # excepción hasta Fase 2
+    assert not _permite(conn, "petra_panel", ins_q)      # 017: el panel usa la API
     assert not _permite(conn, "petra_panel", ins_k)
-    assert _permite(conn, "petra_panel", "SELECT 1 FROM mensajes LIMIT 1")
-    assert _permite(conn, "petra_prop", "SELECT 1 FROM mensajes LIMIT 1")
+    assert not _permite(conn, "petra_panel", f"DELETE FROM qr.mensajes WHERE telefono='{TEL}'")
+    for rol in ("petra_prop", "petra_panel"):
+        assert _permite(conn, rol, "SELECT 1 FROM mensajes LIMIT 1")
+        assert not conn.execute(
+            "SELECT has_table_privilege(%s, 'public.mensajes', 'INSERT, UPDATE, DELETE')",
+            (rol,)).fetchone()[0]

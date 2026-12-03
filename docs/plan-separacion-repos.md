@@ -260,6 +260,10 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      con eso deja de escribir en `qr.mensajes`.
    - ✅ 2.17: el panel responde a contactos por esa API. Ya no escribe en
      `qr.mensajes` (la 017 quita el permiso y el puente de la 014).
+   - ✅ 2.18 (migración 017): sin puente `mensajes_puente`; `qr.mensajes` es
+     solo del bot QR y `public.mensajes` es de solo lectura para propietarios
+     y panel. Se inhabilitó (410) la campaña vieja `enviar-pregunta-reactivacion`
+     del panel, que enviaba WhatsApp directo.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
