@@ -294,6 +294,10 @@ Cada servicio escribe solo en su schema y en `public`; lo demás va por
 - ✅ 3.1: test de contrato `tests/test_contrato_interno.py`: lee (AST) cada
   llamada del panel a `/interno/v1` y verifica que la ruta+método exista en
   la app real del bot QR o de propietarios.
+- ✅ 3.2: `app/observabilidad.py` en los 3 servicios: `X-Request-ID` por
+  request (se hereda entre servicios vía `interno.llamar`, y el receptor lo
+  loguea en `[interno] ... rid=`). Sentry se activa solo con `SENTRY_DSN`
+  (tag `service`, `request_id`, sin PII).
 
 - CI por servicio (tests propios + tests de contrato de la API interna).
 - Sentry con `service` por servicio y `request_id` propagado entre
