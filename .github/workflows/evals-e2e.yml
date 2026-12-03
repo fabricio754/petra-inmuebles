@@ -8,6 +8,8 @@ on:
       - "app/**"
       - "tests/**"
       - "requirements.txt"
+      - ".importlinter"
+      - "docs/**"
       - ".github/workflows/**"
       - "CLAUDE.md"
   push:
@@ -16,6 +18,8 @@ on:
       - "app/**"
       - "tests/**"
       - "requirements.txt"
+      - ".importlinter"
+      - "docs/**"
       - ".github/workflows/**"
       - "CLAUDE.md"
   workflow_dispatch:
