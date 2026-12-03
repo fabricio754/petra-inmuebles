@@ -1169,7 +1169,7 @@ def _petra_chequear_alertas_metricas():
             rows = conn.execute(sql).fetchall()
             # Leer cooldowns ya enviados
             meta_row = conn.execute(
-                "SELECT valor FROM meta WHERE clave='alertas_metricas_cooldown'"
+                "SELECT valor FROM " + _db.tabla_meta(conn, 'qr') + " WHERE clave='alertas_metricas_cooldown'"
             ).fetchone()
             cooldowns = _json.loads(meta_row[0]) if meta_row and meta_row[0] else {}
     except Exception:
@@ -1218,7 +1218,7 @@ def _petra_chequear_alertas_metricas():
     try:
         with _db._conexion_directa(timeout=5) as conn:
             conn.execute(
-                "INSERT INTO meta (clave, valor) VALUES ('alertas_metricas_cooldown', %s) "
+                "INSERT INTO " + _db.tabla_meta(conn, 'qr') + " (clave, valor) VALUES ('alertas_metricas_cooldown', %s) "
                 "ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, "
                 "actualizado = NOW()",
                 (_json.dumps(cooldowns),))

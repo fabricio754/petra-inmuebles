@@ -37,6 +37,7 @@ ASISTENTE_TPL_REABRIR    plantilla para reabrir la ventana de 24 h (default
 ASISTENTE_TPL_IDIOMA     default es_CO.
 Flag petra_flags.asistente_borradores prende/apaga todo.
 """
+from app import db as _db_meta
 import difflib
 import json
 import logging
@@ -705,17 +706,17 @@ def _pedir_reabrir(conn):
         "   AND regexp_replace(telefono, '[^0-9]', '', 'g') = %s",
         (operador_tel(),)).fetchone()[0]
     ahora = datetime.now(timezone.utc)
-    ok_row = conn.execute("SELECT valor FROM meta WHERE clave='asistente_reabrir_at'").fetchone()
+    ok_row = conn.execute("SELECT valor FROM " + _db_meta.tabla_meta(conn, 'propietarios') + " WHERE clave='asistente_reabrir_at'").fetchone()
     if ok_row and ok_row[0] and ult_in and datetime.fromisoformat(ok_row[0]) > ult_in:
         return  # ya la mandamos después del último mensaje del operador
     intento = conn.execute(
-        "SELECT valor FROM meta WHERE clave='asistente_reabrir_intento_at'").fetchone()
+        "SELECT valor FROM " + _db_meta.tabla_meta(conn, 'propietarios') + " WHERE clave='asistente_reabrir_intento_at'").fetchone()
     if intento and intento[0] and datetime.fromisoformat(intento[0]) > ahora - timedelta(hours=1):
         return  # el último intento falló hace menos de 1 h (p.ej. plantilla sin aprobar)
     r = _k.send_template(operador_tel(), tpl, language=TPL_IDIOMA)
     clave = "asistente_reabrir_at" if r.get("ok") else "asistente_reabrir_intento_at"
     conn.execute(
-        "INSERT INTO meta (clave, valor) VALUES (%s, %s) "
+        "INSERT INTO " + _db_meta.tabla_meta(conn, 'propietarios') + " (clave, valor) VALUES (%s, %s) "
         "ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor, actualizado=NOW()",
         (clave, ahora.isoformat()))
     if not r.get("ok"):
@@ -826,11 +827,11 @@ def _generar_nuevos(conn, desde):
 
 def _activacion(conn):
     """Momento desde el que se atienden mensajes (no se procesa lo anterior)."""
-    row = conn.execute("SELECT valor FROM meta WHERE clave='asistente_desde'").fetchone()
+    row = conn.execute("SELECT valor FROM " + _db_meta.tabla_meta(conn, 'propietarios') + " WHERE clave='asistente_desde'").fetchone()
     if row and row[0]:
         return datetime.fromisoformat(row[0])
     ahora = datetime.now(timezone.utc)
-    conn.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_desde', %s) "
+    conn.execute("INSERT INTO " + _db_meta.tabla_meta(conn, 'propietarios') + " (clave, valor) VALUES ('asistente_desde', %s) "
                  "ON CONFLICT (clave) DO NOTHING", (ahora.isoformat(),))
     conn.commit()
     return ahora
@@ -901,10 +902,10 @@ def _desde_manuales(conn, desde):
     """Desde cuándo se aprende de respuestas sin borrador. Arranca en la
     activación del asistente (repasa una vez lo anterior a este cambio)."""
     row = conn.execute(
-        "SELECT valor FROM meta WHERE clave='asistente_manual_desde'").fetchone()
+        "SELECT valor FROM " + _db_meta.tabla_meta(conn, 'propietarios') + " WHERE clave='asistente_manual_desde'").fetchone()
     if row and row[0]:
         return datetime.fromisoformat(row[0])
-    conn.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_manual_desde', %s) "
+    conn.execute("INSERT INTO " + _db_meta.tabla_meta(conn, 'propietarios') + " (clave, valor) VALUES ('asistente_manual_desde', %s) "
                  "ON CONFLICT (clave) DO NOTHING", (desde.isoformat(),))
     conn.commit()
     return desde

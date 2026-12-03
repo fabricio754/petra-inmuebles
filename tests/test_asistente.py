@@ -204,9 +204,9 @@ def entorno(monkeypatch):
         c.execute("DELETE FROM propietarios.asistente_borradores")
         c.execute("DELETE FROM propietarios.asistente_guia")
         c.execute("DELETE FROM propietarios.asistente_ignorados")
-        c.execute("DELETE FROM meta WHERE clave LIKE 'asistente_%'")
+        c.execute("DELETE FROM propietarios.meta WHERE clave LIKE 'asistente_%'")
         # Activado hace 1 hora
-        c.execute("INSERT INTO meta (clave, valor) VALUES ('asistente_desde', %s)",
+        c.execute("INSERT INTO propietarios.meta (clave, valor) VALUES ('asistente_desde', %s)",
                   ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),))
 
     def msg(tel, direc, tipo, texto, hace_seg, origin="cloud_api", wamid=None, extra=None):

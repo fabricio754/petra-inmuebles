@@ -137,3 +137,18 @@ def test_sin_ddl_directo_sobre_tablas_de_servicio():
                     malos.append(f"{os.path.relpath(ruta, RAIZ)}:{i} {linea.strip()[:90]}")
     assert not malos, ("DDL directo sobre tabla de servicio; usar petra_ddl() "
                        "(schema.sql) o db.tabla_real() (Python):\n" + "\n".join(malos))
+
+
+def test_meta_por_servicio():
+    """Migración 015: cada servicio usa su `meta` vía db.tabla_meta()."""
+    import re
+    malos = []
+    patron = re.compile(r"\b(FROM|INTO|UPDATE|JOIN)\s+(public\.)?meta\b")
+    for base, _, archivos in os.walk(os.path.join(RAIZ, "app")):
+        for nombre in archivos:
+            if nombre.endswith(".py"):
+                ruta = os.path.join(base, nombre)
+                for i, linea in enumerate(open(ruta, encoding="utf-8"), 1):
+                    if patron.search(linea):
+                        malos.append(f"{os.path.relpath(ruta, RAIZ)}:{i}")
+    assert not malos, "Usar db.tabla_meta(conn, servicio):\n" + "\n".join(malos)
