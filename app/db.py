@@ -74,6 +74,11 @@ def _conexion():
 
 
 def _preparar_url(url):
+    """DSN lista para conectar: normalizada y con el usuario del servicio."""
+    return _url_con_rol(_normalizar_url(url))
+
+
+def _normalizar_url(url):
     """Normaliza la DSN: agrega keepalives, connect_timeout y sslmode=prefer
     si no están ya presentes. Compartido entre el pool y las conns directas
     para asegurar que ambas usen los mismos parámetros TCP/SSL."""
@@ -98,6 +103,36 @@ def _preparar_url(url):
         sep = "&" if "?" in url else "?"
         url = f"{url}{sep}sslmode=prefer"
     return url
+
+
+# Un usuario de DB por servicio (migración 011). Cada servicio se pasa al
+# suyo con la env PETRA_DB_ROL; la clave viene del env group
+# petra-shared-secrets. El bot QR no la usa: es el dueño del schema.
+USUARIOS_SERVICIO = {
+    "petra_prop": "PETRA_DB_PASS_PROP",
+    "petra_panel": "PETRA_DB_PASS_PANEL",
+    "petra_social": "PETRA_DB_PASS_SOCIAL",
+}
+
+
+def rol_db():
+    """Usuario de DB con el que conecta este servicio ('' = el de DATABASE_URL)."""
+    return (os.environ.get("PETRA_DB_ROL") or "").strip()
+
+
+def _url_con_rol(url):
+    rol = rol_db()
+    if not rol:
+        return url
+    clave = (os.environ.get(USUARIOS_SERVICIO.get(rol, "")) or "").strip()
+    if rol not in USUARIOS_SERVICIO or not clave:
+        # Mejor seguir con el usuario de siempre que tumbar el servicio.
+        log.error("[DB] PETRA_DB_ROL=%s pero falta su clave (%s) o el rol no "
+                  "existe — sigo con el usuario de DATABASE_URL.",
+                  rol, USUARIOS_SERVICIO.get(rol, "rol desconocido"))
+        return url
+    from psycopg.conninfo import make_conninfo
+    return make_conninfo(url, user=rol, password=clave)
 
 
 def _conexion_directa(timeout=10):
@@ -131,6 +166,7 @@ def _asegurar_pool():
                 url = _preparar_url(url)
 
                 safe_url = _re.sub(r":[^@]+@", ":***@", url)
+                safe_url = _re.sub(r"password=('[^']*'|\S+)", "password=***", safe_url)
                 log.info("[DB] Conectando a: %s", safe_url)
 
                 # connect_timeout via kwargs: psycopg3 handles this with select(),
@@ -255,6 +291,7 @@ def _preparar(pool):
         except Exception:
             log.exception("[migraciones] FALLÓ — se revirtió; el servicio "
                           "sigue con el schema anterior. Revisar YA.")
+        _activar_usuarios(conn)
         _sembrar_propietarios_dummy_al_boot(conn)
         _corregir_precios_inmuebles_al_boot(conn)
         _desactivar_inmuebles_al_boot(conn)
@@ -269,6 +306,60 @@ def _preparar(pool):
             "ON CONFLICT (clave) DO NOTHING"
         )
     log.info("[Postgres] Base preparada.")
+
+
+def _activar_usuarios(conn):
+    """Lo corre el dueño del schema (bot QR) al arrancar, después de las
+    migraciones: recalcula los permisos de los usuarios por servicio (cubre
+    tablas nuevas) y les pone clave (LOGIN) a los que tengan su
+    PETRA_DB_PASS_* en el entorno. Después prueba que cada uno pueda entrar.
+    Nunca tumba el arranque."""
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+    try:
+        with conn.transaction():
+            if conn.execute("SELECT to_regprocedure('public.petra_permisos()')").fetchone()[0]:
+                conn.execute("SELECT public.petra_permisos()")
+    except Exception:
+        log.exception("[usuarios] petra_permisos() FALLÓ — revisar.")
+        return
+    conn.commit()
+    url = _normalizar_url(DATABASE_URL)
+
+    def _entra(rol, clave):
+        try:
+            with psycopg.connect(make_conninfo(url, user=rol, password=clave),
+                                 connect_timeout=10) as c:
+                c.execute("SELECT 1")
+            return None
+        except Exception as e:
+            return type(e).__name__
+
+    for rol, env in USUARIOS_SERVICIO.items():
+        clave = (os.environ.get(env) or "").strip()
+        if not clave:
+            continue
+        # Si ya entra con esa clave no la reescribimos (que no viaje en cada
+        # arranque ni quede en los logs de Postgres).
+        if _entra(rol, clave) is None:
+            log.info("[usuarios] %s puede entrar a la DB — OK", rol)
+            continue
+        try:
+            with conn.transaction():
+                if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s",
+                                    (rol,)).fetchone():
+                    continue
+                conn.execute(sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
+                    sql.Identifier(rol), sql.Literal(clave)))
+            conn.commit()  # guardada antes de probarla
+        except Exception:
+            log.exception("[usuarios] no pude activar %s", rol)
+            continue
+        error = _entra(rol, clave)
+        if error:
+            log.error("[usuarios] %s NO puede entrar a la DB: %s", rol, error)
+        else:
+            log.info("[usuarios] %s activado: puede entrar a la DB — OK", rol)
 
 
 def _sembrar_propietarios_dummy_al_boot(conn):
