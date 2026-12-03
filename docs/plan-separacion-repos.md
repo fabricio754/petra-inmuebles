@@ -212,7 +212,13 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      pasos del QR por la API del bot; "datos confirmados" va a
      propietarios. Se borra `/_admin/sembrar-propietarios-dummy` (pisaba
      teléfonos reales; era una herramienta de staging).
-   - Siguiente: agentes, casos, visitas, anuncios, citas, nudges.
+   - ✅ 2.6: API del bot para acciones del panel (`app/bot_petra/interno.py`):
+     estados de oportunidad, caso, visita, error, autorización, anuncio,
+     mandato, oferta y pago; agentes (avanzar, eliminar, pausar bot,
+     reenviar último paso, pedir corregir, revertir capacitación) y correr
+     el cron de capacitación. Solo API; el panel la usa en 2.7.
+   - Siguiente: 2.7 panel → API 2.6; después citas, petra_inmuebles,
+     nudges, kit y el resto de imports del bot en el panel.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
