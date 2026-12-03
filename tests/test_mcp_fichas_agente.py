@@ -113,3 +113,18 @@ def test_si_los_datos_chocan_no_cambia_nada(c):
     assert r["error"] == "no_se_puede_fusionar" and "petra_agente_conjuntos" in r["detalle"]
     assert _ids(PROV) == [agente] and _ids(REAL) == [vieja]
     assert _q(f"SELECT count(*) FROM {tabla} WHERE conjunto_id = %s", (conj,))[0][0] == 2
+
+
+def test_cambiar_telefono_actualiza_incentivos(c):
+    if not _q("SELECT to_regclass('qr.agente_incentivos')")[0][0]:
+        pytest.skip("DB sin qr.agente_incentivos")
+    _llamar(c, "crear_agente", {"nombre": "A", "telefono": PROV})
+    agente = _ids(PROV)[0]
+    _q("INSERT INTO qr.agente_incentivos (contacto_id, telefono, tipo, valor, fecha) "
+       "VALUES (%s, %s, 'instalacion_qr', 20000, CURRENT_DATE)", (agente, PROV))
+    _contacto(REAL)
+    assert _llamar(c, "cambiar_telefono_agente", {"telefono_actual": PROV,
+                                                  "telefono_nuevo": REAL})["ok"]
+    assert _q("SELECT telefono FROM qr.agente_incentivos WHERE contacto_id = %s",
+              (agente,)) == [(REAL,)]
+    _q("DELETE FROM qr.agente_incentivos WHERE contacto_id = %s", (agente,))
