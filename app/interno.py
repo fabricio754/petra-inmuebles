@@ -17,7 +17,9 @@ import logging
 import os
 
 import requests
-from flask import jsonify, request
+from flask import g, jsonify, request
+
+from app import observabilidad
 
 log = logging.getLogger("petra")
 
@@ -60,6 +62,9 @@ def requiere_token(vista):
             log.warning("[interno] token inválido en %s (desde %s)", request.path,
                         request.headers.get("X-Petra-Servicio") or "?")
             return jsonify({"error": "no_autorizado"}), 401
+        log.info("[interno] %s %s desde=%s rid=%s", request.method, request.path,
+                 request.headers.get("X-Petra-Servicio") or "?",
+                 getattr(g, "request_id", None) or request.headers.get(observabilidad.HEADER))
         return vista(*a, **kw)
     return envuelta
 
@@ -79,7 +84,8 @@ def llamar(servicio, ruta, datos=None, metodo="POST", timeout=10, origen=None):
     if not token:
         raise ErrorInterno("PETRA_INTERNO_TOKEN no configurado")
     headers = {"Authorization": f"Bearer {token}",
-               "X-Petra-Servicio": origen or os.environ.get("PETRA_SERVICIO", "?")}
+               "X-Petra-Servicio": origen or os.environ.get("PETRA_SERVICIO", "?"),
+               observabilidad.HEADER: observabilidad.request_id()}
     ultimo = None
     for base in _urls(servicio):
         url = f"{base}/interno/{VERSION}{ruta}"

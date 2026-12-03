@@ -14,3 +14,4 @@ pytz
 pdfplumber>=0.9
 anthropic>=0.40
 google-genai>=1.0
+sentry-sdk[flask]>=2,<3

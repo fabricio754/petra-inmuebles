@@ -28,6 +28,8 @@ VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "petra-verify-token")
 MIME_SOPORTADOS = {"image/jpeg", "image/png", "application/pdf"}
 
 app = Flask(__name__)
+from app import observabilidad  # noqa: E402
+observabilidad.instalar(app, "qr")
 from app.tools import tools_bp
 app.register_blueprint(tools_bp)
 from app.petra import petra_bp

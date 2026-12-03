@@ -47,6 +47,8 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("petra.panel_server")
 
 app = Flask(__name__)
+from app import observabilidad  # noqa: E402
+observabilidad.instalar(app, "panel")
 
 # El panel admin (único blueprint real de este servicio).
 from app.petra_panel import petra_panel_bp  # noqa: E402

@@ -57,6 +57,8 @@ _APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 app = Flask(__name__,
             template_folder=os.path.join(_APP_DIR, "templates"),
             static_folder=os.path.join(_APP_DIR, "static"))
+from app import observabilidad  # noqa: E402
+observabilidad.instalar(app, "propietarios")
 
 
 # API interna (Fase 2): el panel pide cambios de propietarios por acá.
