@@ -291,6 +291,10 @@ Cada servicio escribe solo en su schema y en `public`; lo demás va por
 
 ### Fase 3 — Operación independiente (riesgo bajo, ~3 PRs)
 
+- ✅ 3.1: test de contrato `tests/test_contrato_interno.py`: lee (AST) cada
+  llamada del panel a `/interno/v1` y verifica que la ruta+método exista en
+  la app real del bot QR o de propietarios.
+
 - CI por servicio (tests propios + tests de contrato de la API interna).
 - Sentry con `service` por servicio y `request_id` propagado entre
   servicios.

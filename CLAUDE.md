@@ -83,7 +83,7 @@ Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains).
 Los crons del bot QR (`app/scheduler.py`) corren en `petra-inmuebles-prod`; los de propietarios (`app/propietarios/scheduler.py`) solo en `petra-propietarios-prod` (el bot QR no los importa: contrato `qr-aislado`). Ya no hay staging, así que no hay que preocuparse por doble-firing.
 
 Si alguna vez resucitamos staging (ver sección de abajo), **asegurarse** de que:
-- `SCHEDULER_ENABLED=0` en staging para que no dispare crons.
+- `MODO_STAGING=1` en staging para que no dispare crons (es lo que leen `app/scheduler.py` y `app/propietarios/scheduler.py`; `SCHEDULER_ENABLED` no existe en el código).
 - DB separada (o whitelist aislada) para no voltear prod.
 
 ## Feature flags
@@ -118,10 +118,9 @@ No tenemos staging. Si en algún momento hace falta uno (para probar algo que CI
 
 1. Levantar servicio nuevo en Render apuntando a una rama `staging` (no `develop`, está muerta).
 2. **DB separada** — no compartir con prod. Crear `petra-db-staging` o usar PR previews.
-3. `SCHEDULER_ENABLED=0` en staging.
-4. `MODO_STAGING=1` en staging (activa el router staging y marca banners).
-5. En prod, setear `PETRA_STAGING_URL=https://<nueva-staging>.onrender.com` y `PETRA_PILOTO_WHITELIST=<telefonos>` solo si querés redirigir tráfico de prueba.
-6. **Nunca** poner el bot principal (+573001278631 / +573001301331) en la whitelist.
+3. `MODO_STAGING=1` en staging (apaga los crons, activa el router staging y marca banners).
+4. En prod, setear `PETRA_STAGING_URL=https://<nueva-staging>.onrender.com` y `PETRA_PILOTO_WHITELIST=<telefonos>` solo si querés redirigir tráfico de prueba.
+5. **Nunca** poner el bot principal (+573001278631 / +573001301331) en la whitelist.
 
 Antes de hacerlo, preguntate si no alcanza con tests + CI + rollback. La respuesta casi siempre es que alcanza.
 
