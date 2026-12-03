@@ -1424,6 +1424,11 @@ def _t_cambiar_telefono_agente(args):
         conn.execute(
             "UPDATE petra_contactos SET telefono = %s, updated_at = NOW() "
             "WHERE id = %s", (nuevo, row[0]))
+        # Los incentivos guardan una copia del teléfono de la agente.
+        if conn.execute("SELECT to_regclass('qr.agente_incentivos')").fetchone()[0]:
+            conn.execute(
+                "UPDATE qr.agente_incentivos SET telefono = %s "
+                " WHERE contacto_id = %s OR telefono = %s", (nuevo, row[0], actual))
         conn.commit()
     if fusionada:
         return {"ok": True, "telefono_actual": actual, "telefono_nuevo": nuevo,
