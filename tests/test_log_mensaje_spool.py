@@ -22,6 +22,12 @@ from psycopg_pool import PoolTimeout
 from app import db
 
 
+@pytest.fixture(autouse=True)
+def _tabla_mensajes_fija(monkeypatch):
+    """Los fakes de conexión no responden a to_regclass: fijamos la tabla."""
+    monkeypatch.setattr(db, "tabla_mensajes", lambda conn, tipo=None: "mensajes")
+
+
 @pytest.fixture
 def spool_tmp(tmp_path, monkeypatch):
     """Redirige OUT_SPOOL_DIR al tmp del test."""

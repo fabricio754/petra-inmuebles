@@ -355,7 +355,8 @@ def reset(preset_key):
             "WHERE contacto_id=%s AND rol='agente_petra'", (cid,),
         )
         # Limpia historial de mensajes del simulador
-        conn.execute("DELETE FROM mensajes WHERE telefono=%s", (SIM_TELEFONO,))
+        conn.execute(f"DELETE FROM {_db.tabla_mensajes(conn)} WHERE telefono=%s",
+                     (SIM_TELEFONO,))
         # Limpia logs del LLM del simulador (sin esto, el LLM lee
         # conversaciones previas y aluciona datos viejos)
         try:

@@ -217,7 +217,7 @@ def _etiqueta(direccion, tipo, origen):
 def _revocados(conn, telefonos):
     rows = conn.execute(
         "SELECT payload->'message'->'revoke'->>'original_message_id' "
-        "  FROM mensajes WHERE telefono = ANY(%s) AND tipo = 'kapso_revoke'",
+        "  FROM propietarios.mensajes WHERE telefono = ANY(%s) AND tipo = 'kapso_revoke'",
         (list(telefonos),)).fetchall()
     return {r[0] for r in rows if r[0]}
 
@@ -244,7 +244,7 @@ _NO_IGNORADO = ("right(regexp_replace(telefono, '[^0-9]', '', 'g'), 10) NOT IN "
                 "(SELECT right(telefono, 10) FROM propietarios.asistente_ignorados)")
 
 _SQL_KAPSO = ("SELECT id, direccion, tipo, resumen, payload, fecha, wa_msg_id "
-              "  FROM mensajes WHERE telefono = %s AND left(tipo, 6) = 'kapso_' ")
+              "  FROM propietarios.mensajes WHERE telefono = %s AND left(tipo, 6) = 'kapso_' ")
 
 
 # =============================================================================
@@ -400,7 +400,7 @@ def _ejemplos(conn, excluir_tel):
     tels = conn.execute(
         "SELECT telefono FROM ("
         "  SELECT telefono, MIN(fecha) AS primera, MAX(fecha) AS ultima "
-        "    FROM mensajes "
+        "    FROM propietarios.mensajes "
         "   WHERE left(tipo, 6) = 'kapso_' AND direccion = 'OUT' "
         "     AND payload->'message'->'kapso'->>'origin' = 'business_app' "
         "     AND regexp_replace(telefono, '[^0-9]', '', 'g') <> %s "
@@ -630,7 +630,7 @@ def aplicar_operaciones(guia, operaciones):
 
 def _ventana_abierta(conn):
     row = conn.execute(
-        "SELECT MAX(fecha) FROM mensajes WHERE direccion = 'IN' "
+        "SELECT MAX(fecha) FROM propietarios.mensajes WHERE direccion = 'IN' "
         "   AND left(tipo, 6) = 'kapso_' "
         "   AND regexp_replace(telefono, '[^0-9]', '', 'g') = %s",
         (operador_tel(),)).fetchone()
@@ -701,7 +701,7 @@ def _pedir_reabrir(conn):
     tpl = (os.environ.get("ASISTENTE_TPL_REABRIR")
            or "asistente_borradores_pendientes").strip()
     ult_in = conn.execute(
-        "SELECT MAX(fecha) FROM mensajes WHERE direccion='IN' AND left(tipo,6)='kapso_' "
+        "SELECT MAX(fecha) FROM propietarios.mensajes WHERE direccion='IN' AND left(tipo,6)='kapso_' "
         "   AND regexp_replace(telefono, '[^0-9]', '', 'g') = %s",
         (operador_tel(),)).fetchone()[0]
     ahora = datetime.now(timezone.utc)
@@ -780,7 +780,7 @@ def _generar(conn, tel, ultimo_in_id, entrada, instruccion=None, previo=None,
 def _generar_nuevos(conn, desde):
     op = operador_tel()
     candidatos = conn.execute(
-        "SELECT telefono, MAX(id) FROM mensajes "
+        "SELECT telefono, MAX(id) FROM propietarios.mensajes "
         " WHERE left(tipo, 6) = 'kapso_' AND direccion = 'IN' "
         "   AND fecha > %s AND fecha > NOW() - INTERVAL '24 hours' "
         "   AND regexp_replace(telefono, '[^0-9]', '', 'g') <> %s "
@@ -799,14 +799,14 @@ def _generar_nuevos(conn, desde):
         if corte_b >= ultimo_in:
             continue  # ya hay borrador para estos mensajes
         corte_r = conn.execute(
-            "SELECT COALESCE(MAX(id), 0) FROM mensajes WHERE telefono = %s "
+            "SELECT COALESCE(MAX(id), 0) FROM propietarios.mensajes WHERE telefono = %s "
             "   AND left(tipo, 6) = 'kapso_' AND direccion = 'OUT' "
             "   AND payload->'message'->'kapso'->>'origin' = 'business_app'",
             (tel,)).fetchone()[0]
         if corte_r > ultimo_in:
             continue  # Fabricio ya respondió
         rows = conn.execute(
-            "SELECT tipo, resumen, payload, wa_msg_id FROM mensajes "
+            "SELECT tipo, resumen, payload, wa_msg_id FROM propietarios.mensajes "
             " WHERE telefono = %s AND left(tipo, 6) = 'kapso_' AND direccion = 'IN' "
             "   AND id > %s AND id > %s AND fecha > %s ORDER BY id",
             (tel, corte_b, corte_r, desde)).fetchall()
@@ -848,10 +848,10 @@ def _procesar_respuestas(conn):
         "   AND creado_en > NOW() - INTERVAL '3 days' ORDER BY id").fetchall()
     for bid, tel, ultimo_in, accion, borrador in rows:
         prox_in = conn.execute(
-            "SELECT MIN(id) FROM mensajes WHERE telefono=%s AND left(tipo,6)='kapso_' "
+            "SELECT MIN(id) FROM propietarios.mensajes WHERE telefono=%s AND left(tipo,6)='kapso_' "
             "   AND direccion='IN' AND id > %s", (tel, ultimo_in)).fetchone()[0]
         outs = conn.execute(
-            "SELECT id, tipo, resumen, payload, fecha, wa_msg_id FROM mensajes "
+            "SELECT id, tipo, resumen, payload, fecha, wa_msg_id FROM propietarios.mensajes "
             " WHERE telefono=%s AND left(tipo,6)='kapso_' AND direccion='OUT' "
             "   AND payload->'message'->'kapso'->>'origin' = 'business_app' "
             "   AND id > %s AND (%s::bigint IS NULL OR id < %s) ORDER BY id",
@@ -916,7 +916,7 @@ def _procesar_manuales(conn, desde):
     op = operador_tel()
     outs = conn.execute(
         "SELECT m.id, m.telefono, m.tipo, m.resumen, m.payload, m.fecha, m.wa_msg_id "
-        "  FROM mensajes m "
+        "  FROM propietarios.mensajes m "
         " WHERE left(m.tipo, 6) = 'kapso_' AND m.direccion = 'OUT' "
         "   AND m.tipo NOT IN ('kapso_revoke', 'kapso_edit') "
         "   AND m.payload->'message'->'kapso'->>'origin' = 'business_app' "
@@ -941,7 +941,7 @@ def _procesar_manuales(conn, desde):
             break
         primero = lista[0][0]
         prox_in = conn.execute(
-            "SELECT MIN(id) FROM mensajes WHERE telefono=%s AND left(tipo,6)='kapso_' "
+            "SELECT MIN(id) FROM propietarios.mensajes WHERE telefono=%s AND left(tipo,6)='kapso_' "
             "   AND direccion='IN' AND id > %s", (tel, primero)).fetchone()[0]
         seg = [o for o in lista if prox_in is None or o[0] < prox_in]
         if prox_in is None and seg[-1][5] > ahora - timedelta(seconds=ESPERA_RESPUESTA_SEG):
@@ -950,7 +950,7 @@ def _procesar_manuales(conn, desde):
         vivos = [o for o in seg if o[6] not in revocados]
         final = "\n\n".join(texto_de(t, r, p) for _i, _t, t, r, p, _f, _w in vivos).strip()
         ultimo_in = conn.execute(
-            "SELECT COALESCE(MAX(id), 0) FROM mensajes WHERE telefono=%s "
+            "SELECT COALESCE(MAX(id), 0) FROM propietarios.mensajes WHERE telefono=%s "
             "   AND left(tipo,6)='kapso_' AND direccion='IN' AND id < %s",
             (tel, primero)).fetchone()[0]
         bid = conn.execute(

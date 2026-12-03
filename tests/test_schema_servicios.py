@@ -56,7 +56,7 @@ def test_tabla_real(movida):
     from app import db
     with psycopg.connect(os.environ["DATABASE_URL"]) as c:
         assert db.tabla_real(c, movida) == f"panel.{movida}"
-        assert db.tabla_real(c, "mensajes") == "public.mensajes"
+        assert db.tabla_real(c, "petra_contactos") == "public.petra_contactos"
         assert db.tabla_real(c, "no_existe_xyz") == "no_existe_xyz"
 
 

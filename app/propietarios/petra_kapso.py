@@ -596,7 +596,8 @@ def procesar_webhook(payload):
                 target_id = st.get("id") or wa_msg_id
                 if target_id and estado:
                     try:
-                        _db.actualizar_estado_entrega(target_id, estado, ts, error_text)
+                        _db.actualizar_estado_entrega(target_id, estado, ts, error_text,
+                                                      kapso=True)
                         cambios.append(f"{estado}@{target_id[:16]}")
                     except Exception as e:
                         log.warning("[kapso] actualizar_estado_entrega fallo: %s", e)
