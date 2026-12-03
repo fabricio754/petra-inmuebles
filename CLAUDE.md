@@ -202,3 +202,13 @@ Si un deploy rompe prod:
 **Sirve cuando** un merge a main pasa CI pero rompe algo que CI no detectó (ej. interacción con Kapso, UI rota en el panel, caso edge no cubierto por tests).
 
 **No sirve para** rollback de DB — si el deploy malo escribió basura en la base, el rollback de código no la limpia. Para eso usar Point-in-Time Recovery (3 días de ventana).
+
+## Cambios que tocan más de un repo
+
+Hay 3 repos: `petra-inmuebles` (bot QR + código común), `petra-propietarios` y `petra-panel`. Una sesión de Claude Code solo tiene el repo con el que se abrió.
+
+- Cambio de un solo servicio (la mayoría): se hace en la sesión de ese repo.
+- Cambio que toca dos repos (ej. botón del panel que necesita una ruta nueva del bot), o código común (`db.py`, migraciones, `petra_wa.py`…):
+  - Si esta sesión **no** tiene el otro repo: pedile acceso con la herramienta `add_repo` (owner `fabricio754`, access `push`), clonalo y registralo. Si no podés, avisale a Fabricio qué parte falta y en qué repo, y hacé solo la tuya.
+  - Orden: primero el repo que **sirve** la ruta o es dueño del código (bot/propietarios, o `petra-inmuebles` para lo común) → PR → deploy live. Después el repo que la **usa** (panel), o copiar lo común y correr `scripts/comparar_comun.sh`.
+  - Nunca mergees el lado del panel antes de que la ruta esté live en el otro servicio.
