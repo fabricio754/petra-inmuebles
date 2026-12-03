@@ -169,7 +169,7 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    pasa a su usuario con `PETRA_DB_ROL=<rol>` (rollback = borrar esa env).
    Orden: propietarios → panel → social.
 3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
-4. (Paso 1 ✅ migración 010: tabla en `social` + vista en public.) Schema `social` para `soy_petra_social_tokens` + usuario propio para
+4. ✅ (010: tabla en `social`; social-api con usuario `petra_social`; 013: borra la vista de public.) Schema `social` para `soy_petra_social_tokens` + usuario propio para
    `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).
 5. ✅ Borrar `petra_staging_whitelist` (migración 009).
 

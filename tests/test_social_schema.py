@@ -44,3 +44,22 @@ def test_social_api_sigue_funcionando_por_la_vista():
         filas = dict(c.execute("SELECT provider, data->>'v' FROM social.soy_petra_social_tokens").fetchall())
         assert filas == {"meta": "2", "google": "1"}
         c.rollback()
+
+
+def test_013_borra_la_vista_y_deja_la_tabla():
+    ruta = os.path.join(os.path.dirname(__file__), "..", "app", "migraciones",
+                        "013_borra_vista_social_tokens.sql")
+    m013 = open(ruta).read()
+    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+        c.execute("DROP VIEW IF EXISTS public.soy_petra_social_tokens")
+        c.execute("DROP TABLE IF EXISTS social.soy_petra_social_tokens")
+        c.execute("DROP TABLE IF EXISTS public.soy_petra_social_tokens")
+        c.execute(CREATE)
+        c.execute(UPSERT, ("meta", '{"v": 1}'))
+        c.execute(_migracion())
+        c.execute(m013)
+        c.execute(m013)  # idempotente
+        assert c.execute("SELECT to_regclass('public.soy_petra_social_tokens')").fetchone()[0] is None
+        assert c.execute("SELECT data->>'v' FROM social.soy_petra_social_tokens "
+                         "WHERE provider = 'meta'").fetchone()[0] == "1"
+        c.rollback()
