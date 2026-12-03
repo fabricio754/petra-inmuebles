@@ -4860,10 +4860,7 @@ def _seed_slots_si_vacio():
     import logging as _lg
     try:
         with _db._conexion_directa(timeout=10) as conn:
-            conn.execute(
-                f"ALTER TABLE {_db.tabla_real(conn, 'template_slots')} "
-                "  ADD COLUMN IF NOT EXISTS phone_number_id TEXT"
-            )
+            # phone_number_id: migración 011 (el panel ya no hace DDL).
             for slot, name in _SLOTS_DEFAULT.items():
                 conn.execute(
                     "INSERT INTO panel.template_slots (slot, template_name, actualizado_por) "
@@ -8487,16 +8484,7 @@ def panel_v2_activos():
             _bv_slot = _leer_slots().get("bienvenida") or ""
         except Exception:
             _bv_slot = ""
-        # Garantizar columnas de control QR en conjuntos_visitante.
-        for col in ("qr_impreso_at", "qr_bodega_at", "qr_asignado_at",
-                    "qr_enviado_at", "inventario_recibido_at",
-                    "material_recibido_at"):
-            try:
-                conn.execute(
-                    f"ALTER TABLE conjuntos_visitante "
-                    f"  ADD COLUMN IF NOT EXISTS {col} TIMESTAMPTZ")
-            except Exception:
-                pass
+        # Columnas de control QR en conjuntos_visitante: migración 011.
         conjuntos = _rows(conn,
             "SELECT id, codigo, nombre, ciudad, qr_instalado, qr_instalado_en, "
             "       qr_impreso_at, qr_bodega_at, qr_asignado_at, "
@@ -8692,12 +8680,6 @@ def panel_v2_conjunto_qr_paso_bulk():
         return jsonify({"error": "paso_invalido"}), 400
     try:
         with _db._conexion_directa(timeout=15) as conn:
-            try:
-                conn.execute(
-                    f"ALTER TABLE conjuntos_visitante "
-                    f"  ADD COLUMN IF NOT EXISTS {col} TIMESTAMPTZ")
-            except Exception:
-                pass
             if mode == "mark":
                 conn.execute(
                     f"UPDATE conjuntos_visitante SET {col} = NOW() "
@@ -8754,12 +8736,6 @@ def panel_v2_conjunto_toggle_qr_paso(cid):
         return jsonify({"error": "paso_invalido"}), 400
     try:
         with _db._conexion_directa(timeout=10) as conn:
-            try:
-                conn.execute(
-                    f"ALTER TABLE conjuntos_visitante "
-                    f"  ADD COLUMN IF NOT EXISTS {col} TIMESTAMPTZ")
-            except Exception:
-                pass
             row = conn.execute(
                 f"UPDATE conjuntos_visitante "
                 f"   SET {col} = CASE WHEN {col} IS NULL THEN NOW() ELSE NULL END "

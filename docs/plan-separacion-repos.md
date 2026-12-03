@@ -159,10 +159,15 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    Mover tablas con `ALTER TABLE ... SET SCHEMA` y dejar en `public` una
    **vista con el mismo nombre** → el código viejo sigue funcionando el día
    del cambio (cero downtime).
-2. **Un usuario de DB por servicio** (`petra_qr`, `petra_prop`,
-   `petra_panel`): escritura solo en su schema, lectura solo en las vistas
-   publicadas de los otros. La DB impide escrituras ajenas. *Verificar
-   antes que el plan de Render permite `CREATE ROLE`.*
+2. **Un usuario de DB por servicio** (migración 011 ✅ en código): roles
+   `petra_prop`, `petra_panel`, `petra_social`. El bot QR sigue con el usuario
+   dueño (aplica schema y migraciones). `petra_permisos()` (se recalcula en
+   cada arranque del bot) da: escritura en su schema y en las tablas de
+   `public`; solo lectura en los schemas de otros y en las vistas de `public`
+   que apuntan a ellos; `social` solo para `petra_social`. El bot pone la clave
+   de cada rol si existe `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`; cada servicio se
+   pasa a su usuario con `PETRA_DB_ROL=<rol>` (rollback = borrar esa env).
+   Orden: propietarios → panel → social.
 3. Partir `mensajes` y `meta` por servicio + vista unificada para el panel.
 4. (Paso 1 ✅ migración 010: tabla en `social` + vista en public.) Schema `social` para `soy_petra_social_tokens` + usuario propio para
    `petra-social-api-prod` (requiere cambiar su `DATABASE_URL`).

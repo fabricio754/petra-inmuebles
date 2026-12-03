@@ -3,6 +3,7 @@
 - La capa DB no importa código de bots (hooks registrados desde afuera).
 - Propietarios no carga el panel para leer un flag.
 """
+import re
 import sys
 
 
@@ -20,6 +21,9 @@ class _ConnFalsa:
             def fetchall(self_inner):
                 return []
         return _R()
+
+    def commit(self):
+        pass
 
     def transaction(self):
         import contextlib
@@ -100,7 +104,8 @@ def test_db_no_importa_bots():
     src = open("app/db.py", encoding="utf-8").read()
     for prohibido in ("petra_visitante", "petra_agents", "petra_panel",
                       "petra_kapso"):
-        assert prohibido not in src, f"db.py no debe importar {prohibido}"
+        assert not re.search(rf"^\s*(from|import)\s+app\.{prohibido}\b|import_module\(['\"]app\.{prohibido}",
+                             src, re.M), f"db.py no debe importar {prohibido}"
 
 
 def test_asistente_lee_flag_sin_cargar_panel(monkeypatch):
