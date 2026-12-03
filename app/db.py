@@ -609,6 +609,26 @@ def esta_bloqueado(telefono):
         return False
 
 
+_MENSAJES_PARTIDA = False
+
+
+def tabla_mensajes(conn, tipo=None):
+    """Tabla donde se ESCRIBE un mensaje (migración 014): los de Kapso
+    (tipo 'kapso_*') van a propietarios.mensajes, el resto a qr.mensajes.
+    Para LEER la conversación completa se usa la vista `mensajes`.
+    Si la 014 todavía no corrió (deploy antes que el bot), devuelve
+    `mensajes`, que sigue siendo la tabla."""
+    global _MENSAJES_PARTIDA
+    if not _MENSAJES_PARTIDA:
+        _MENSAJES_PARTIDA = bool(conn.execute(
+            "SELECT to_regclass('qr.mensajes')").fetchone()[0])
+        if not _MENSAJES_PARTIDA:
+            return "mensajes"
+    if (tipo or "").startswith("kapso_"):
+        return "propietarios.mensajes"
+    return "qr.mensajes"
+
+
 def log_mensaje(telefono, direccion, tipo, resumen, payload=None, wa_msg_id=None):
     """Inserta una fila en `mensajes`. Nunca lanza excepcion al caller.
 
@@ -633,7 +653,7 @@ def log_mensaje(telefono, direccion, tipo, resumen, payload=None, wa_msg_id=None
     """
     import json as _json
 
-    sql = ("INSERT INTO mensajes "
+    sql = ("INSERT INTO {} "
            "(telefono, direccion, tipo, resumen, payload, wa_msg_id) "
            "VALUES (%s, %s, %s, %s, %s::jsonb, %s)")
     payload_json = _json.dumps(payload) if payload is not None else None
@@ -643,7 +663,7 @@ def log_mensaje(telefono, direccion, tipo, resumen, payload=None, wa_msg_id=None
     # Nivel 1: pool con timeout corto (3s en vez de 20s).
     try:
         with _pool_conexion(timeout=3.0) as conn:
-            conn.execute(sql, values)
+            conn.execute(sql.format(tabla_mensajes(conn, tipo)), values)
         return
     except PoolTimeout:
         log.warning("[log_mensaje] pool_timeout (3s, %s) — intentando conexion directa.",
@@ -656,7 +676,7 @@ def log_mensaje(telefono, direccion, tipo, resumen, payload=None, wa_msg_id=None
     # queda esperando una slot del pool.
     try:
         with _conexion_directa(timeout=5) as conn:
-            conn.execute(sql, values)
+            conn.execute(sql.format(tabla_mensajes(conn, tipo)), values)
         return
     except Exception as exc:
         log.warning("[log_mensaje] fallo conexion directa (%s, %s) — cayendo al spool.",
@@ -674,7 +694,8 @@ def log_mensaje(telefono, direccion, tipo, resumen, payload=None, wa_msg_id=None
 _ESTADO_ENTREGA_ORDEN = {"sent": 1, "delivered": 2, "read": 3, "failed": 99}
 
 
-def actualizar_estado_entrega(wa_msg_id, estado, timestamp_unix, error_text=None):
+def actualizar_estado_entrega(wa_msg_id, estado, timestamp_unix, error_text=None,
+                              kapso=False):
     """Actualiza el estado de entrega de un OUT identificado por `wa_msg_id`.
 
     Idempotente y monotonica:
@@ -686,6 +707,8 @@ def actualizar_estado_entrega(wa_msg_id, estado, timestamp_unix, error_text=None
     y no lanza (puede pasar si el OUT se envio desde otra instancia o si
     nunca se logueo el OUT).
 
+    `kapso=True` para los status del número de Petra (propietarios.mensajes).
+
     Usa `_conexion_directa` para no pelear por una slot del pool: los
     webhooks de status llegan en rafagas (sent + delivered + read por
     cada OUT) y a veces coinciden con un backlog del worker.
@@ -696,9 +719,10 @@ def actualizar_estado_entrega(wa_msg_id, estado, timestamp_unix, error_text=None
     nuevo_rank = _ESTADO_ENTREGA_ORDEN.get(estado, 0)
     try:
         with _conexion_directa(timeout=5) as conn:
+            tabla = tabla_mensajes(conn, "kapso_" if kapso else None)
             conn.execute(
                 """
-                UPDATE mensajes
+                UPDATE {}
                 SET estado_entrega = %s,
                     estado_entrega_at = to_timestamp(%s),
                     estado_entrega_error = %s
@@ -717,7 +741,7 @@ def actualizar_estado_entrega(wa_msg_id, estado, timestamp_unix, error_text=None
                           END < %s
                       )
                   )
-                """,
+                """.format(tabla),
                 (estado, int(timestamp_unix) if timestamp_unix else 0,
                  error_text, wa_msg_id, estado, nuevo_rank),
             )
@@ -804,7 +828,7 @@ def _drenar_spool_log_mensaje():
                             if row.get("payload") is not None else None)
             with _conexion() as conn:
                 conn.execute(
-                    "INSERT INTO mensajes "
+                    "INSERT INTO " + tabla_mensajes(conn, row.get("tipo")) + " "
                     "(telefono, direccion, tipo, resumen, payload, wa_msg_id) "
                     "VALUES (%s, %s, %s, %s, %s::jsonb, %s)",
                     (str(row.get("telefono"))[:150],

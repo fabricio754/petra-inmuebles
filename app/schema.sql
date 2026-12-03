@@ -92,24 +92,17 @@ CREATE TABLE IF NOT EXISTS mensajes (
   tipo VARCHAR(40),
   resumen TEXT,
   payload JSONB,
-  fecha TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  fecha TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- wa_msg_id: id que devuelve Meta/Kapso al enviar; los webhooks de status
+  -- (sent/delivered/read/failed) lo repiten y así se actualiza el estado.
+  wa_msg_id TEXT,
+  estado_entrega TEXT,
+  estado_entrega_at TIMESTAMPTZ,
+  estado_entrega_error TEXT
 );
-CREATE INDEX IF NOT EXISTS mensajes_telefono_fecha_idx
-  ON mensajes (telefono, fecha DESC);
-
--- Trackeo del wa_msg_id en cada OUT para correlacionar con statuses de
--- WhatsApp (sent/delivered/read/failed). Meta devuelve ese id en la
--- respuesta de la Cloud API al enviar, y lo repite en los webhooks de
--- status. Lo guardamos para poder actualizar el estado del OUT cuando
--- llega cada webhook.
-ALTER TABLE mensajes
-    ADD COLUMN IF NOT EXISTS wa_msg_id text,
-    ADD COLUMN IF NOT EXISTS estado_entrega text,
-    ADD COLUMN IF NOT EXISTS estado_entrega_at timestamptz,
-    ADD COLUMN IF NOT EXISTS estado_entrega_error text;
-
-CREATE INDEX IF NOT EXISTS idx_mensajes_wa_msg_id
-    ON mensajes(wa_msg_id) WHERE wa_msg_id IS NOT NULL;
+-- Desde la migración 014 `mensajes` está partida: qr.mensajes +
+-- propietarios.mensajes, y public.mensajes es una vista que las une. Sus
+-- índices y columnas nuevas van en migraciones, no acá.
 
 -- === Nuevas features (iter 1 — oct-2026) =====================================
 -- Pausar bot per lead: cuando el asesor "toma" la conversación de un lead,
@@ -2528,9 +2521,7 @@ UPDATE inmuebles_visitante
 -- Tablas asistente_borradores, asistente_guia y asistente_ignorados:
 -- ahora en app/migraciones/002_asistente_sale_de_schema_sql.sql.
 
--- El tick del asistente busca cada 30 s los mensajes de Kapso recientes.
-CREATE INDEX IF NOT EXISTS mensajes_kapso_fecha_idx
-  ON mensajes (fecha DESC) WHERE left(tipo, 6) = 'kapso_';
+-- Índice de mensajes de Kapso: en propietarios.mensajes (migración 014).
 
 INSERT INTO petra_flags (nombre, activo, categoria, descripcion) VALUES
   ('asistente_borradores', TRUE, 'bot',

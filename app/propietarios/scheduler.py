@@ -223,7 +223,7 @@ def _reconciliar_bienvenidas():
                       THEN COALESCE(be.read_at, m.estado_entrega_at)
                     ELSE be.read_at
                   END
-                FROM mensajes m
+                FROM propietarios.mensajes m
                 WHERE be.wamid = m.wa_msg_id
                   AND m.direccion = 'OUT'
                   AND m.tipo LIKE 'kapso_template%'

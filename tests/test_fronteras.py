@@ -33,6 +33,13 @@ TABLAS_MOVIDAS = {
                    "template_slots", "petra_disparadores"),
         "solo_en": ("app/petra_panel.py", "app/panel/"),
     },
+    # Fase 1 paso 3 (014): propietarios lee y escribe solo su parte de
+    # `mensajes`. El resto lee la vista unificada public.mensajes.
+    "propietarios_mensajes": {
+        "esquema": "propietarios",
+        "tablas": ("mensajes",),
+        "solo_en": ("app/propietarios/",),
+    },
     # El bot QR es todo app/ menos panel y propietarios (que leen por la vista).
     "qr": {
         "tablas": (
@@ -73,7 +80,8 @@ def test_sql_usa_nombres_calificados():
             ruta = os.path.join(base, nombre)
             rel = os.path.relpath(ruta, RAIZ)
             texto = open(ruta, encoding="utf-8").read()
-            for esquema, cfg in TABLAS_MOVIDAS.items():
+            for clave, cfg in TABLAS_MOVIDAS.items():
+                esquema = cfg.get("esquema", clave)
                 if cfg.get("solo_en") and not rel.startswith(cfg["solo_en"]):
                     continue
                 if cfg.get("fuera_de") and rel.startswith(cfg["fuera_de"]):
