@@ -909,216 +909,127 @@ def contenido_eliminar(cid):
 # =============================================================================
 
 
+def _home(tab, ok=True, **extra):
+    """Vuelve al tab del panel; si el bot no aceptó el cambio, flash=error_bot."""
+    if not ok:
+        extra["flash"] = "error_bot"
+    return redirect(url_for("petra_panel.panel_home", tab=tab,
+                            token=request.form.get("token", ""), **extra))
+
+
+def _qr_ok(ruta, datos=None):
+    """Llama la API del bot y devuelve True si aceptó el cambio."""
+    _, status = _qr_api(ruta, datos)
+    return status == 200
+
+
 @petra_panel_bp.post("/oportunidad/<int:oid>/estado")
 def accion_estado_oportunidad(oid):
     _check_token()
-    from app import petra_core
-    nuevo = request.form.get("estado", "").strip()
-    motivo = request.form.get("motivo") or None
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.cambiar_estado_oportunidad(conn, oid, nuevo, motivo=motivo,
-                                              actor="panel")
-    return redirect(url_for("petra_panel.panel_home", tab="oportunidades",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/oportunidades/{oid}/estado",
+                {"estado": request.form.get("estado", "").strip(),
+                 "motivo": request.form.get("motivo") or None})
+    return _home("oportunidades", ok)
 
 
 @petra_panel_bp.post("/caso/<int:cid>/accion")
 def accion_caso(cid):
     _check_token()
-    from app import petra_core
-    accion = request.form.get("accion", "").strip()
-    with _db._conexion_directa(timeout=10) as conn:
-        if accion == "primera_respuesta":
-            conn.execute(
-                """UPDATE petra_casos_soporte
-                   SET primera_respuesta_at=NOW(), estado='en_gestion',
-                       responsable_humano=COALESCE(responsable_humano, %s),
-                       updated_at=NOW()
-                   WHERE id=%s AND primera_respuesta_at IS NULL""",
-                (request.form.get("responsable", "panel"), cid),
-            )
-        elif accion == "resolver":
-            row = conn.execute("SELECT estado FROM petra_casos_soporte WHERE id=%s", (cid,)).fetchone()
-            if row and petra_core.transicion_permitida(petra_core.CASO_TRANSICIONES, row[0], "resuelto"):
-                conn.execute(
-                    """UPDATE petra_casos_soporte
-                       SET estado='resuelto', resuelto_at=NOW(),
-                           resolucion_nota=%s, updated_at=NOW()
-                       WHERE id=%s""",
-                    (request.form.get("nota"), cid),
-                )
-        elif accion == "escalar":
-            conn.execute(
-                "UPDATE petra_casos_soporte SET estado='escalado', updated_at=NOW() WHERE id=%s", (cid,),
-            )
-    return redirect(url_for("petra_panel.panel_home", tab="casos",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/casos/{cid}/accion",
+                {"accion": request.form.get("accion", "").strip(),
+                 "responsable": request.form.get("responsable", "panel"),
+                 "nota": request.form.get("nota")})
+    return _home("casos", ok)
 
 
 @petra_panel_bp.post("/visita/<int:vid>/estado")
 def accion_estado_visita(vid):
     _check_token()
-    nuevo = request.form.get("estado", "").strip()
-    valid = {"confirmada", "realizada", "cancelada", "no_show"}
-    if nuevo in valid:
-        with _db._conexion_directa(timeout=10) as conn:
-            conn.execute(
-                "UPDATE petra_visitas SET estado=%s, updated_at=NOW() WHERE id=%s",
-                (nuevo, vid),
-            )
+    ok = _qr_ok(f"/visitas/{vid}/estado",
+                {"estado": request.form.get("estado", "").strip()})
     token = request.form.get("token", "")
     ref = (request.headers.get("Referer") or "")
     if "/v2/visitas" in ref:
         return redirect(url_for("petra_panel.panel_v2_visitas", token=token))
-    return redirect(url_for("petra_panel.panel_home", tab="visitas", token=token))
+    return _home("visitas", ok)
 
 
 @petra_panel_bp.post("/agente/<int:cid>/avanzar")
 def accion_agente_avanzar(cid):
     _check_token()
-    from app import petra_core
-    nuevo = request.form.get("estado", "").strip()
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.avanzar_estado_agente(conn, cid, nuevo)
-    return redirect(url_for("petra_panel.panel_home", tab="agentes",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/agentes/{cid}/avanzar",
+                {"estado": request.form.get("estado", "").strip()})
+    return _home("agentes", ok)
 
 
 @petra_panel_bp.post("/agente/<int:cid>/eliminar")
 def accion_agente_eliminar(cid):
-    """Elimina el rol agente_petra de un contacto y su progreso de
-    capacitación. El contacto en sí NO se borra — solo deja de ser agente.
-
-    Útil cuando una persona ya no quiere ser agente, o para re-arrancar el
-    flujo de inscripción desde cero durante testing. Idempotente."""
+    """Quita el rol agente_petra (el contacto y su chat se conservan)."""
     _check_token()
-    with _db._conexion_directa(timeout=10) as conn:
-        tel_row = conn.execute(
-            "SELECT telefono FROM petra_contactos WHERE id=%s", (cid,)
-        ).fetchone()
-        tel = tel_row[0] if tel_row else None
-        conn.execute(
-            "DELETE FROM petra_contacto_roles "
-            "WHERE contacto_id=%s AND rol='agente_petra'",
-            (cid,),
-        )
-        try:
-            conn.execute(
-                "DELETE FROM petra_capacitacion_progreso WHERE contacto_id=%s",
-                (cid,),
-            )
-        except Exception:
-            pass
-        # Cerrar el intent activo en el router multi-agent: si el
-        # contacto estaba siendo atendido por agente_petra, el próximo
-        # mensaje debe volver al router para re-clasificar.
-        if tel:
-            try:
-                conn.execute(
-                    "DELETE FROM petra_intent_activo WHERE telefono=%s", (tel,)
-                )
-            except Exception:
-                pass
-        # Nota deliberada: NO borramos petra_llm_logs. El historial del
-        # chat se preserva — es contexto conversacional válido. El rol del
-        # contacto es responsabilidad del campo petra_contacto_roles y el
-        # orchestrator lo inyecta en el system prompt al iniciar cada
-        # conversación. La fuente de verdad es la DB, no el chat.
-    return redirect(url_for("petra_panel.panel_home", tab="agentes",
-                            token=request.form.get("token", "")))
+    return _home("agentes", _qr_ok(f"/agentes/{cid}/eliminar"))
 
 
 @petra_panel_bp.post("/error/<int:eid>/resolver")
 def accion_error_resolver(eid):
     _check_token()
-    from app import petra_core
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.resolver_error_integracion(conn, eid, nota=request.form.get("nota"))
-    return redirect(url_for("petra_panel.panel_home", tab="errores",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/errores/{eid}/resolver", {"nota": request.form.get("nota")})
+    return _home("errores", ok)
 
 
 # =============================================================================
-# Acciones Fase A-D (POST desde el panel)
+# Acciones Fase A-D (POST desde el panel) — las ejecuta el bot (API interna)
 # =============================================================================
 
 @petra_panel_bp.post("/autorizacion/<int:aid>/estado")
 def accion_autorizacion_estado(aid):
     _check_token()
-    from app import petra_core
-    estado = (request.form.get("estado") or "").strip()
-    nota = request.form.get("nota") or None
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.actualizar_estado_autorizacion(conn, aid, estado, nota=nota)
-    return redirect(url_for("petra_panel.panel_home", tab="autorizaciones",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/autorizaciones/{aid}/estado",
+                {"estado": (request.form.get("estado") or "").strip(),
+                 "nota": request.form.get("nota") or None})
+    return _home("autorizaciones", ok)
 
 
 @petra_panel_bp.post("/anuncio/<int:aid>/qr_cargado")
 def accion_anuncio_qr_cargado(aid):
     _check_token()
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            """UPDATE petra_anuncios_detectados
-               SET estado='qr_cargado', cargado_at=NOW(), updated_at=NOW()
-               WHERE id=%s""",
-            (aid,),
-        )
-    return redirect(url_for("petra_panel.panel_home", tab="anuncios",
-                            token=request.form.get("token", "")))
+    return _home("anuncios", _qr_ok(f"/anuncios/{aid}/estado", {"estado": "qr_cargado"}))
 
 
 @petra_panel_bp.post("/anuncio/<int:aid>/descartar")
 def accion_anuncio_descartar(aid):
     _check_token()
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            "UPDATE petra_anuncios_detectados SET estado='descartado', updated_at=NOW() WHERE id=%s",
-            (aid,),
-        )
-    return redirect(url_for("petra_panel.panel_home", tab="anuncios",
-                            token=request.form.get("token", "")))
+    return _home("anuncios", _qr_ok(f"/anuncios/{aid}/estado", {"estado": "descartado"}))
 
 
 @petra_panel_bp.post("/mandato/<int:mid>/firmado")
 def accion_mandato_firmado(mid):
     _check_token()
-    from app import petra_core
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.firmar_mandato(conn, mid, auco_doc_id=request.form.get("auco_doc_id"))
+    ok = _qr_ok(f"/mandatos/{mid}/firmar",
+                {"auco_doc_id": request.form.get("auco_doc_id") or None})
     token = request.form.get("token", "")
     ref = (request.headers.get("Referer") or "")
     if "/v2/mandatos" in ref:
         return redirect(url_for("petra_panel.panel_v2_mandatos", token=token))
-    return redirect(url_for("petra_panel.panel_home", tab="mandatos", token=token))
+    return _home("mandatos", ok)
 
 
 @petra_panel_bp.post("/oferta/<int:oid>/responder")
 def accion_oferta_responder(oid):
     _check_token()
-    from app import petra_core
-    estado = (request.form.get("estado") or "").strip()
-    respuesta = request.form.get("respuesta") or None
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.responder_oferta(conn, oid, estado, respuesta=respuesta)
-    return redirect(url_for("petra_panel.panel_home", tab="ofertas",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/ofertas/{oid}/responder",
+                {"estado": (request.form.get("estado") or "").strip(),
+                 "respuesta": request.form.get("respuesta") or None})
+    return _home("ofertas", ok)
 
 
 @petra_panel_bp.post("/pago/<int:pid>/reportar")
 def accion_pago_reportar(pid):
     _check_token()
-    from app import petra_core
-    try:
-        monto = int(request.form.get("monto_pagado") or 0)
-    except ValueError:
-        monto = 0
-    with _db._conexion_directa(timeout=10) as conn:
-        petra_core.reportar_pago(conn, pid, monto,
-                                   comprobante_url=request.form.get("comprobante_url") or None,
-                                   nota=request.form.get("nota") or None)
-    return redirect(url_for("petra_panel.panel_home", tab="pagos",
-                            token=request.form.get("token", "")))
+    ok = _qr_ok(f"/pagos/{pid}/reportar",
+                {"monto_pagado": request.form.get("monto_pagado") or 0,
+                 "comprobante_url": request.form.get("comprobante_url") or None,
+                 "nota": request.form.get("nota") or None})
+    return _home("pagos", ok)
 
 
 # =============================================================================
@@ -1367,56 +1278,35 @@ def accion_agente_responder(cid):
 
 
 def _set_bot_pausado(cid, pausado):
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            "UPDATE petra_contacto_roles "
-            "SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), "
-            "                         '{bot_pausado}', to_jsonb(%s::boolean)) "
-            "WHERE contacto_id = %s AND rol = 'agente_petra'",
-            (pausado, cid))
+    return _qr_ok(f"/agentes/{cid}/bot-pausado", {"pausado": pausado})
 
 
 @petra_panel_bp.post("/agente/<int:cid>/pausar_bot")
 def accion_agente_pausar_bot(cid):
     _check_token()
-    _set_bot_pausado(cid, True)
+    ok = _set_bot_pausado(cid, True)
     return redirect(url_for("petra_panel.ficha_agente", cid=cid,
                             token=request.form.get("token", ""),
-                            flash="bot_pausado"))
+                            flash="bot_pausado" if ok else "error:bot no respondió"))
 
 
 @petra_panel_bp.post("/agente/<int:cid>/reactivar_bot")
 def accion_agente_reactivar_bot(cid):
     _check_token()
-    _set_bot_pausado(cid, False)
+    ok = _set_bot_pausado(cid, False)
     return redirect(url_for("petra_panel.ficha_agente", cid=cid,
                             token=request.form.get("token", ""),
-                            flash="bot_reactivado"))
+                            flash="bot_reactivado" if ok else "error:bot no respondió"))
 
 
 @petra_panel_bp.post("/agente/<int:cid>/reenviar_ultimo_paso")
 def accion_agente_reenviar_ultimo_paso(cid):
-    """Dispara _enviar_recordatorio_retorno del router: manda a la agente
-    el call-to-action del paso del flow en el que está, para destrabarla
-    si quedó parada sin saber qué hacer."""
+    """El bot manda a la agente el call-to-action del paso del flow en el
+    que está, para destrabarla si quedó parada sin saber qué hacer."""
     _check_token()
     token = request.form.get("token", "")
     volver = (request.form.get("volver") or "detalle").strip()
-    try:
-        with _db._conexion_directa(timeout=5) as conn:
-            row = conn.execute(
-                "SELECT telefono FROM petra_contactos WHERE id = %s", (cid,)
-            ).fetchone()
-    except Exception:
-        row = None
-    if row and row[0]:
-        try:
-            from app.petra_agents.router import _enviar_recordatorio_retorno
-            _enviar_recordatorio_retorno(row[0])
-        except Exception as exc:  # noqa: BLE001
-            import logging as _lg
-            _lg.getLogger("petra").exception(
-                "[panel] reenviar_ultimo_paso cid=%s fallo", cid)
+    _qr_ok(f"/agentes/{cid}/reenviar-ultimo-paso")
     if volver == "home":
         return redirect(url_for("petra_panel.panel_home",
                                 tab="agentes", token=token,
@@ -1430,66 +1320,19 @@ def accion_agente_reenviar_ultimo_paso(cid):
 # proactivo. El flow determinístico vuelve a capturar la respuesta y avanza.
 # =============================================================================
 
-_CAMPOS_CORREGIBLES = {"nombre", "cedula", "ciudad", "barrio", "conjunto"}
-
-_MSG_PEDIR_CAMPO = {
-    "nombre":   "Hola! 👋 ¿Me podrías decir tu nombre completo?",
-    "cedula":   "Hola {nombre}! Me faltó tu cédula. ¿Me la mandás? (solo números)",
-    "ciudad":   "Hola {nombre}! ¿En qué ciudad vivís?",
-    "barrio":   "Hola {nombre}! ¿En qué barrio vivís?",
-    "conjunto": "Hola {nombre}! ¿Cómo se llama el conjunto o edificio donde vivís?",
-}
-
-
 @petra_panel_bp.post("/agente/<int:cid>/pedir_corregir/<campo>")
 def accion_agente_pedir_corregir(cid, campo):
-    """Resetea un campo específico de la agente, cierra la sesión activa
-    para que el flow arranque limpio, y manda un mensaje proactivo
-    pidiendo ese dato. Cuando la agente responda, el handler determinístico
-    vuelve a capturar el valor y avanza al resumen de confirmación."""
+    """El bot borra el dato, vuelve la agente a 'recolectando' y le pide el
+    dato de nuevo por WhatsApp."""
     _check_token()
     token = request.form.get("token", "")
-    if campo not in _CAMPOS_CORREGIBLES:
-        return redirect(url_for("petra_panel.ficha_agente", cid=cid,
-                                token=token, flash=f"error:campo invalido"))
-
-    import json as _json
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT c.telefono, r.metadata "
-            "FROM petra_contactos c "
-            "JOIN petra_contacto_roles r ON r.contacto_id = c.id "
-            "WHERE c.id = %s AND r.rol = 'agente_petra'",
-            (cid,)
-        ).fetchone()
-        if not row:
-            abort(404)
-        tel, meta = row[0], (row[1] or {})
-        nombre_actual = str(meta.get("nombre") or "").split(" ")[0] or ""
-        # Reset del campo + volver a estado recolectando
-        meta.pop(campo, None)
-        meta["estado_agente"] = "recolectando"
-        conn.execute(
-            "UPDATE petra_contacto_roles SET metadata = %s::jsonb "
-            "WHERE contacto_id = %s AND rol = 'agente_petra'",
-            (_json.dumps(meta), cid),
-        )
-        # Cerrar sesión activa para que la próxima respuesta arranque limpia
-        conn.execute(
-            "UPDATE petra_sesion_chat SET cerrada_at = NOW(), "
-            "razon_cierre = 'correccion_manual_panel' "
-            "WHERE telefono = %s AND cerrada_at IS NULL",
-            (tel,),
-        )
-
-    # Mensaje proactivo
-    plantilla = _MSG_PEDIR_CAMPO[campo]
-    mensaje = plantilla.format(nombre=nombre_actual) if "{nombre}" in plantilla else plantilla
-    # Si no tenemos nombre y la plantilla lo pide, limpiar los dobles espacios
-    mensaje = mensaje.replace("Hola ! ", "Hola! ").replace("Hola !", "Hola!")
-    from app import petra_wa
-    r = petra_wa.send_text(tel, mensaje)
-    flash = f"correccion_{campo}_ok" if r.get("ok") else f"error:{str(r)[:80]}"
+    cuerpo, status = _qr_api(f"/agentes/{cid}/pedir-corregir", {"campo": campo})
+    if status == 404:
+        abort(404)
+    if status == 200:
+        flash = f"correccion_{campo}_ok"
+    else:
+        flash = f"error:{(cuerpo or {}).get('error') or 'bot no respondió'}"
     return redirect(url_for("petra_panel.ficha_agente", cid=cid,
                             token=token, flash=flash))
 
@@ -1507,96 +1350,37 @@ def accion_admin_run_capacitacion():
     _check_token()
     token = request.form.get("token", "")
     ignore_date = (request.form.get("ignore_date") or "").strip().lower() in ("1", "true", "on", "yes")
-    try:
-        from app.scheduler import _petra_enviar_capacitacion_diaria
-        _petra_enviar_capacitacion_diaria(ignorar_dedup_fecha=ignore_date)
-        flash = "cap_cron_ok"
-    except Exception as exc:
-        flash = f"error:{str(exc)[:80]}"
+    cuerpo, status = _qr_api("/capacitacion/ejecutar",
+                             {"ignorar_dedup_fecha": ignore_date}, timeout=120)
+    flash = "cap_cron_ok" if status == 200 else f"error:{str(cuerpo)[:80]}"
     return _contenido_redirect(token, flash)
 
 
 @petra_panel_bp.post("/admin/revertir_cap_hoy")
 def accion_admin_revertir_cap_hoy():
-    """Resetea cap_dia_enviado y cap_ultimo_envio_fecha de todos los agentes
-    cuyo cap_ultimo_envio_fecha es HOY (zona Bogotá) EXCEPTO los que están
-    en PETRA_PILOTO_WHITELIST (ellos sí recibieron). Útil para deshacer el
-    efecto de un disparo del cron hecho mientras la whitelist estaba
-    activa (los demás agentes quedaron con cap_dia_enviado incrementado
-    pero sin haber recibido nada)."""
+    """El bot deshace el envío de capacitación de hoy para las agentes fuera
+    de PETRA_PILOTO_WHITELIST (a ellas no les llegó)."""
     _check_token()
     token = request.form.get("token", "")
-    import datetime as _dt, json as _json
-    try:
-        from zoneinfo import ZoneInfo
-        hoy = _dt.datetime.now(ZoneInfo("America/Bogota")).date().isoformat()
-    except Exception:
-        hoy = _dt.datetime.utcnow().date().isoformat()
-    wl = (os.environ.get("PETRA_PILOTO_WHITELIST") or "").strip()
-    whitelist = {s.strip() for s in wl.split(",") if s.strip()}
-    revertidos = []
-    try:
-        with _db._conexion_directa(timeout=15) as conn:
-            cur = conn.execute(
-                "SELECT c.id, c.telefono, r.metadata "
-                "FROM petra_contactos c "
-                "JOIN petra_contacto_roles r ON r.contacto_id=c.id "
-                "WHERE r.rol='agente_petra' "
-                "AND r.metadata->>'cap_ultimo_envio_fecha' = %s", (hoy,)
-            )
-            filas = cur.fetchall()
-            for cid, tel, meta in filas:
-                if tel in whitelist:
-                    continue  # a esta sí le llegó realmente
-                m = meta or {}
-                m.pop("cap_dia_enviado", None)
-                m.pop("cap_ultimo_envio_fecha", None)
-                # Si el envío la había promovido de esperando_capacitacion_dia1,
-                # también revertimos el estado.
-                if m.get("estado_agente") == "en_capacitacion" and not m.get("videos_vistos"):
-                    m["estado_agente"] = "esperando_capacitacion_dia1"
-                conn.execute(
-                    "UPDATE petra_contacto_roles SET metadata = %s::jsonb "
-                    "WHERE contacto_id=%s AND rol='agente_petra'",
-                    (_json.dumps(m), cid),
-                )
-                revertidos.append(tel)
-        flash = f"revertidos_{len(revertidos)}"
-    except Exception as exc:
-        flash = f"error:{str(exc)[:80]}"
+    cuerpo, status = _qr_api("/agentes/revertir-cap-hoy")
+    if status == 200:
+        flash = f"revertidos_{cuerpo.get('revertidos', 0)}"
+    else:
+        flash = f"error:{str(cuerpo)[:80]}"
     return _contenido_redirect(token, flash)
 
 
 @petra_panel_bp.post("/agente/<int:cid>/revertir_cap")
 def accion_agente_revertir_cap(cid):
-    """Resetea el progreso de capacitación de UNA agente: cap_dia_enviado,
-    cap_ultimo_envio_fecha, videos_vistos. Si estaba en 'en_capacitacion'
-    vuelve a 'esperando_capacitacion_dia1'. Útil cuando un envío falló
-    (ventana 24h de Meta) pero el metadata quedó avanzado, o para
-    reiniciar la capacitación."""
+    """El bot reinicia la capacitación de UNA agente."""
     _check_token()
     token = request.form.get("token", "")
-    import json as _json
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT r.metadata FROM petra_contacto_roles r "
-            "WHERE r.contacto_id=%s AND r.rol='agente_petra'", (cid,)
-        ).fetchone()
-        if not row:
-            abort(404)
-        m = row[0] or {}
-        m.pop("cap_dia_enviado", None)
-        m.pop("cap_ultimo_envio_fecha", None)
-        m.pop("videos_vistos", None)
-        if m.get("estado_agente") == "en_capacitacion":
-            m["estado_agente"] = "esperando_capacitacion_dia1"
-        conn.execute(
-            "UPDATE petra_contacto_roles SET metadata=%s::jsonb "
-            "WHERE contacto_id=%s AND rol='agente_petra'",
-            (_json.dumps(m), cid),
-        )
-    return redirect(url_for("petra_panel.ficha_agente", cid=cid,
-                            token=token, flash="cap_reseteada"))
+    _, status = _qr_api(f"/agentes/{cid}/revertir-cap")
+    if status == 404:
+        abort(404)
+    return redirect(url_for("petra_panel.ficha_agente", cid=cid, token=token,
+                            flash="cap_reseteada" if status == 200
+                            else "error:bot no respondió"))
 
 
 # =============================================================================
@@ -6491,11 +6275,12 @@ def visitante_conjuntos():
     )
 
 
-def _qr_api(ruta, datos=None, metodo="POST"):
+def _qr_api(ruta, datos=None, metodo="POST", timeout=10):
     """Pide un cambio al bot QR por su API interna (/interno/v1).
     Devuelve (cuerpo, status); status None si el bot no respondió."""
     try:
-        return _interno.llamar("qr", ruta, datos, metodo=metodo, origen="panel"), 200
+        return _interno.llamar("qr", ruta, datos, metodo=metodo, timeout=timeout,
+                               origen="panel"), 200
     except _interno.ErrorInterno as e:
         logging.getLogger("petra").warning("[panel→qr] %s %s: %s", metodo, ruta, e)
         return (e.cuerpo or {}), e.status
