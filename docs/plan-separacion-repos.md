@@ -337,13 +337,13 @@ schema), `petra-propietarios`, `petra-panel`.
 - ✅ 4.1: `contrato/interno_v1.json`: rutas `/interno/v1` que usa el panel,
   copia idéntica en los 3 repos. El repo que sirve una ruta prueba que
   exista; el panel prueba que no llame nada fuera del contrato.
-- 4.2: repos nuevos con historial (`git filter-repo` por rutas), CI propio
+- ✅ 4.2: repos nuevos con historial (`git filter-repo` por rutas), CI propio
   (pytest + import-linter), `CLAUDE.md` y `COMUN.md`. El código común
   (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`,
   `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) se **copia**; el dueño
   es `petra-inmuebles` y `scripts/comparar_comun.sh` muestra diferencias.
   Mismos módulos y start commands: nada cambia en Render salvo el repo.
-- 4.3 (Fabricio): crear los repos vacíos y privados, dar acceso a la app de
+- ✅ 4.3 (2026-12-03): crear los repos vacíos y privados, dar acceso a la app de
   Claude y a Render, y en Render cambiar el repo de `petra-propietarios-prod`
   y `petra-panel-prod` (Settings → Repository) y borrar sus Build Filters.
   Sin servicios nuevos: mismas variables, dominio y webhook de Kapso.
