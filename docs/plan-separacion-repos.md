@@ -191,6 +191,13 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
 2. **Panel como cliente:** reemplazar los ~60 imports de código de bots y
    las escrituras de las 15 tablas compartidas por llamadas a la API.
    Por grupos de pantallas, un PR por grupo.
+   - ✅ 2.1: base `app/interno.py` (token + cliente: red privada de Render
+     `http://<servicio>:10000`, si no conecta la URL pública). Propietarios
+     expone `/interno/v1/seguimiento/<id>/marcar|limpiar`; el panel ya no
+     escribe las etapas del embudo directo. Despliegue: primero
+     propietarios (deploy manual), después el panel.
+   - Siguiente: `enviar-etapa` (envío Kapso + `petra_bienvenidas_enviadas`)
+     pasa a propietarios; después las escrituras del panel en tablas del QR.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas

@@ -6,6 +6,7 @@ import logging
 from flask import Blueprint, render_template, request, redirect, url_for, abort
 
 from app import db as _db
+from app import interno as _interno
 
 petra_panel_bp = Blueprint("petra_panel", __name__, url_prefix="/panel/petra")
 
@@ -7399,14 +7400,12 @@ def v2_inmuebles_retroceder_etapa(iid):
             if not col:
                 return jsonify({"ok": False, "etapa_actual": etapa,
                                 "nota": "sin etapa previa"}), 200
-            conn.execute(
-                f"UPDATE inmuebles_visitante SET {col} = NULL "
-                f" WHERE id = %s", (iid,))
-            conn.commit()
-            inm[col] = None
-            etapa_nueva = _etapa_inmueble_v2(inm)
-            return jsonify({"ok": True, "etapa_anterior": etapa,
-                            "etapa_nueva": etapa_nueva, "columna": col})
+        _interno.llamar("propietarios", f"/seguimiento/{iid}/limpiar",
+                        {"campo": col}, origen="panel")
+        inm[col] = None
+        etapa_nueva = _etapa_inmueble_v2(inm)
+        return jsonify({"ok": True, "etapa_anterior": etapa,
+                        "etapa_nueva": etapa_nueva, "columna": col})
     except Exception as e:
         import logging as _lg
         _lg.getLogger(__name__).exception("[retroceder-etapa] fallo iid=%s", iid)
@@ -9968,6 +9967,14 @@ _ACCIONES_EMBUDO = {
 }
 
 
+def _volver_con_flash(flash):
+    ref = request.form.get("volver") or request.referrer or url_for(
+        "petra_panel.visitante_conjuntos",
+        token=(request.form.get("token") or "").strip())
+    sep = "&" if "?" in ref else "?"
+    return redirect(f"{ref}{sep}flash={flash}")
+
+
 def _verificar_pin(rol):
     """PIN de 4 dígitos por rol, configurable en env:
       PIN_SEBASTIAN, PIN_FABRICIO
@@ -10001,6 +10008,14 @@ def pin_verificar():
     return jsonify({"ok": False}), 401
 
 
+def _volver_con_flash(flash):
+    ref = request.form.get("volver") or request.referrer or url_for(
+        "petra_panel.visitante_conjuntos",
+        token=(request.form.get("token") or "").strip())
+    sep = "&" if "?" in ref else "?"
+    return redirect(f"{ref}{sep}flash={flash}")
+
+
 @petra_panel_bp.post("/inmueble/<int:iid>/etapa/<accion>")
 def inmueble_etapa_avanzar(iid, accion):
     """Marca la etapa como completada (timestamp = NOW()). Idempotente:
@@ -10015,14 +10030,15 @@ def inmueble_etapa_avanzar(iid, accion):
             "petra_panel.visitante_conjuntos", token=token)
         sep = "&" if "?" in ref else "?"
         return redirect(f"{ref}{sep}flash=pin_malo")
-    # pedir_datos puede re-pedirse: siempre actualiza el timestamp
-    cond = "" if accion == "pedir_datos" else f"AND {col} IS NULL"
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            f"UPDATE inmuebles_visitante "
-            f"   SET {col} = NOW() "
-            f" WHERE id = %s {cond}",
-            (iid,))
+    # pedir_datos puede re-pedirse: siempre actualiza el timestamp.
+    # El seguimiento es de propietarios: se pide por su API interna.
+    try:
+        _interno.llamar("propietarios", f"/seguimiento/{iid}/marcar",
+                        {"campo": col, "solo_si_vacio": accion != "pedir_datos"},
+                        origen="panel")
+    except _interno.ErrorInterno:
+        logging.getLogger("petra").exception("[etapa] marcar %s fallo iid=%s", col, iid)
+        return _volver_con_flash("error_propietarios")
     ref = request.form.get("volver") or request.referrer
     if ref:
         return redirect(ref)
@@ -10039,10 +10055,12 @@ def inmueble_etapa_deshacer(iid, accion):
         ref = request.form.get("volver") or request.referrer or "/"
         sep = "&" if "?" in ref else "?"
         return redirect(f"{ref}{sep}flash=pin_malo")
-    with _db._conexion_directa(timeout=10) as conn:
-        conn.execute(
-            f"UPDATE inmuebles_visitante SET {col} = NULL WHERE id = %s",
-            (iid,))
+    try:
+        _interno.llamar("propietarios", f"/seguimiento/{iid}/limpiar",
+                        {"campo": col}, origen="panel")
+    except _interno.ErrorInterno:
+        logging.getLogger("petra").exception("[etapa] limpiar %s fallo iid=%s", col, iid)
+        return _volver_con_flash("error_propietarios")
     token = (request.form.get("token") or "").strip()
     ref = request.form.get("volver") or request.referrer
     if ref:

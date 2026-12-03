@@ -159,6 +159,7 @@
   {% elif flash == 'valores_invalidos' %}<div class="flash err">Valores numéricos deben ser ≥ 0.</div>
   {% elif flash == 'error' %}<div class="flash err">Error guardando. Revisá los logs.</div>
   {% elif flash == 'pin_malo' %}<div class="flash err">❌ PIN incorrecto. Volvé a intentarlo.</div>
+  {% elif flash == 'error_propietarios' %}<div class="flash err">❌ No se pudo guardar: el servicio de propietarios no respondió. Probá de nuevo en un minuto.</div>
   {% elif flash == 'eliminado' %}<div class="flash ok">🗑 Inmueble eliminado definitivamente.</div>
   {% endif %}
 

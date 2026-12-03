@@ -59,6 +59,11 @@ app = Flask(__name__,
             static_folder=os.path.join(_APP_DIR, "static"))
 
 
+# API interna (Fase 2): el panel pide cambios de propietarios por acá.
+from app.propietarios.interno import interno_bp  # noqa: E402
+app.register_blueprint(interno_bp)
+
+
 @app.get("/")
 def health():
     """Health check del servicio propietarios."""
