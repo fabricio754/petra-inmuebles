@@ -2895,50 +2895,6 @@ def admin_recordatorios_auto_run():
                 500)
 
 
-@petra_panel_bp.route("/_admin/sembrar-propietarios-dummy", methods=["POST", "GET"])
-def admin_sembrar_propietarios_dummy():
-    """Setea un teléfono dummy en inmuebles_visitante.propietario_telefono
-    para los inmuebles activos que no tienen uno. Útil para probar el flow
-    end-to-end del wa.me del propietario sin tener propietarios reales.
-
-    Query params:
-      telefono (requerido): E164 sin + (ej. 573227057375).
-      solo_vacios (opcional, default=1): si 1, solo pisa los inmuebles sin
-        propietario_telefono. Si 0, pisa TODOS los activos.
-    """
-    _check_token()
-    tel = (request.args.get("telefono") or "").strip().lstrip("+")
-    if not tel.isdigit() or len(tel) < 10:
-        return "❌ Falta ?telefono=<E164 sin +>", 400
-    solo_vacios = (request.args.get("solo_vacios") or "1").lower() in ("1", "true", "yes")
-
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            if solo_vacios:
-                cur = conn.execute(
-                    "UPDATE inmuebles_visitante SET propietario_telefono=%s "
-                    "WHERE activo=TRUE AND (propietario_telefono IS NULL "
-                    "   OR propietario_telefono='') "
-                    "RETURNING id",
-                    (tel,),
-                )
-            else:
-                cur = conn.execute(
-                    "UPDATE inmuebles_visitante SET propietario_telefono=%s "
-                    "WHERE activo=TRUE RETURNING id",
-                    (tel,),
-                )
-            filas = cur.fetchall()
-            n = len(filas)
-        return (f"OK ✅ {n} inmueble(s) actualizados con "
-                f"propietario_telefono={tel} "
-                f"(solo_vacios={solo_vacios}).\n"), 200
-    except Exception as e:
-        import traceback
-        return (f"❌ Error: {type(e).__name__}: {e}\n{traceback.format_exc()}",
-                500)
-
-
 @petra_panel_bp.get("/_admin/enviar-nudge")
 def admin_enviar_nudge_manual():
     """Envía UN nudge específico a UN teléfono, sin importar hace cuánto
@@ -6535,6 +6491,27 @@ def visitante_conjuntos():
     )
 
 
+def _qr_api(ruta, datos=None, metodo="POST"):
+    """Pide un cambio al bot QR por su API interna (/interno/v1).
+    Devuelve (cuerpo, status); status None si el bot no respondió."""
+    try:
+        return _interno.llamar("qr", ruta, datos, metodo=metodo, origen="panel"), 200
+    except _interno.ErrorInterno as e:
+        logging.getLogger("petra").warning("[panel→qr] %s %s: %s", metodo, ruta, e)
+        return (e.cuerpo or {}), e.status
+
+
+def _propietarios_marcar(iid, campo, solo_si_vacio=False):
+    """Marca una etapa del seguimiento en el servicio de propietarios."""
+    try:
+        _interno.llamar("propietarios", f"/seguimiento/{iid}/marcar",
+                        {"campo": campo, "solo_si_vacio": solo_si_vacio}, origen="panel")
+        return True
+    except _interno.ErrorInterno:
+        logging.getLogger("petra").exception("[panel] marcar %s iid=%s fallo", campo, iid)
+        return False
+
+
 @petra_panel_bp.post("/visitante/conjuntos/nuevo")
 def visitante_conjunto_nuevo():
     _check_token()
@@ -6545,32 +6522,13 @@ def visitante_conjunto_nuevo():
     if not codigo or not nombre:
         return redirect(url_for("petra_panel.visitante_conjuntos",
                                 token=token, flash="falta_campo"))
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            dup = conn.execute(
-                "SELECT 1 FROM conjuntos_visitante WHERE codigo=%s",
-                (codigo,),
-            ).fetchone()
-            if dup:
-                return redirect(url_for("petra_panel.visitante_conjuntos",
-                                        token=token, flash="codigo_dup"))
-            conn.execute(
-                "INSERT INTO conjuntos_visitante (codigo, nombre, ciudad) "
-                "VALUES (%s, %s, %s)",
-                (codigo, nombre, ciudad),
-            )
-            conn.commit()
-    except Exception:
-        return redirect(url_for("petra_panel.visitante_conjuntos",
-                                token=token, flash="error"))
-    # Invalidar cache del bot para que el nuevo conjunto se vea al toque.
-    try:
-        from app.petra_visitante.router import _conjunto_cache_bust
-        _conjunto_cache_bust()
-    except Exception:
-        pass
+    # El conjunto es del bot QR: se crea por su API (que además refresca
+    # su caché al momento).
+    _, status = _qr_api("/conjuntos", {"codigo": codigo, "nombre": nombre,
+                                       "ciudad": ciudad})
+    flash = {200: "creado", 409: "codigo_dup", 400: "falta_campo"}.get(status, "error")
     return redirect(url_for("petra_panel.visitante_conjuntos",
-                            token=token, flash="creado"))
+                            token=token, flash=flash))
 
 
 @petra_panel_bp.post("/visitante/conjuntos/<int:cid>/editar")
@@ -6582,23 +6540,9 @@ def visitante_conjunto_editar(cid):
     if not nombre:
         return redirect(url_for("petra_panel.visitante_conjuntos",
                                 token=token, flash="falta_campo"))
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            conn.execute(
-                "UPDATE conjuntos_visitante SET nombre=%s, ciudad=%s "
-                "WHERE id=%s",
-                (nombre, ciudad, cid),
-            )
-            conn.commit()
-        # Invalidar cache del bot para reflejar el cambio al toque.
-        try:
-            from app.petra_visitante.router import _conjunto_cache_bust
-            _conjunto_cache_bust()
-        except Exception:
-            pass
-    except Exception:
-        return _conjunto_editar_redirect(token, "error")
-    return _conjunto_editar_redirect(token, "editado")
+    _, status = _qr_api(f"/conjuntos/{cid}", {"nombre": nombre, "ciudad": ciudad},
+                        metodo="PATCH")
+    return _conjunto_editar_redirect(token, "editado" if status == 200 else "error")
 
 
 def _conjunto_editar_redirect(token, flash):
@@ -6616,24 +6560,9 @@ def visitante_conjunto_eliminar(cid):
     evitar borrados accidentales)."""
     _check_token()
     token = (request.form.get("token") or "").strip()
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            n = conn.execute(
-                "SELECT COUNT(*) FROM inmuebles_visitante WHERE conjunto_id=%s",
-                (cid,),
-            ).fetchone()[0]
-            if n and int(n) > 0:
-                return _conjunto_editar_redirect(token, "tiene_inmuebles")
-            conn.execute("DELETE FROM conjuntos_visitante WHERE id=%s", (cid,))
-            conn.commit()
-        try:
-            from app.petra_visitante.router import _conjunto_cache_bust
-            _conjunto_cache_bust()
-        except Exception:
-            pass
-    except Exception:
-        return _conjunto_editar_redirect(token, "error")
-    return _conjunto_editar_redirect(token, "eliminado")
+    _, status = _qr_api(f"/conjuntos/{cid}", metodo="DELETE")
+    flash = {200: "eliminado", 409: "tiene_inmuebles"}.get(status, "error")
+    return _conjunto_editar_redirect(token, flash)
 
 
 @petra_panel_bp.post("/v2/conjuntos/<int:cid>/toggle-conectado")
@@ -6642,29 +6571,14 @@ def panel_v2_conjunto_toggle_conectado(cid):
     'Conectado' en la lista. Devuelve el nuevo estado."""
     _check_token()
     from flask import jsonify
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "UPDATE conjuntos_visitante "
-                "   SET qr_instalado = NOT qr_instalado, "
-                "       qr_instalado_en = CASE WHEN NOT qr_instalado "
-                "                               THEN NOW() ELSE NULL END "
-                " WHERE id = %s "
-                " RETURNING qr_instalado, qr_instalado_en",
-                (cid,),
-            ).fetchone()
-            conn.commit()
-        if not row:
-            return jsonify({"error": "not_found"}), 404
-        return jsonify({
-            "ok": True,
-            "qr_instalado": bool(row[0]),
-            "qr_instalado_en": row[1].isoformat() if row[1] else None,
-        })
-    except Exception:
-        import logging as _lg
-        _lg.getLogger(__name__).exception("[conjuntos] toggle conectado fallo")
+    r, status = _qr_api(f"/conjuntos/{cid}/qr-paso",
+                        {"paso": "conectado", "accion": "toggle"})
+    if status == 404:
+        return jsonify({"error": "not_found"}), 404
+    if status != 200:
         return jsonify({"error": "db_error"}), 500
+    return jsonify({"ok": True, "qr_instalado": bool(r.get("marcado")),
+                    "qr_instalado_en": r.get("qr_instalado_en")})
 
 
 @petra_panel_bp.get("/visitante/conjuntos/<int:cid>/qr")
@@ -6840,19 +6754,6 @@ def _parse_int_or_none(v):
 def visitante_inmueble_nuevo(cid):
     _check_token()
     token = (request.form.get("token") or "").strip()
-    nro = (request.form.get("nro") or "").strip()
-    operacion = (request.form.get("operacion") or "").strip()
-    tipo = (request.form.get("tipo") or "apartamento").strip().lower()
-    hab = _parse_int_or_none(request.form.get("habitaciones"))
-    banos = _parse_int_or_none(request.form.get("banos"))
-    m2 = _parse_int_or_none(request.form.get("m2"))
-    precio = _parse_int_or_none(request.form.get("precio"))
-    tel = (request.form.get("propietario_telefono") or "").strip() or None
-
-    tipos_validos = {"apartamento", "casa", "oficina", "parqueadero",
-                      "deposito", "habitacion", "local"}
-    if tipo not in tipos_validos:
-        tipo = "apartamento"
 
     def _back(flash):
         ref = (request.headers.get("Referer") or "")
@@ -6861,82 +6762,44 @@ def visitante_inmueble_nuevo(cid):
                                     cid=cid, token=token) + "&flash=" + flash)
         return redirect(url_for("petra_panel.visitante_inmuebles",
                                 cid=cid, token=token, flash=flash))
+    operacion = (request.form.get("operacion") or "").strip()
     if operacion not in ("arriendo", "venta"):
         return _back("falta_campo")
-    if precio is None or precio < 0:
-        precio = 0
-    if not nro:
-        nro = "(sin especificar)"
-    for v in (hab, banos, m2):
-        if v is not None and v < 0:
-            return _back("valores_invalidos")
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            conn.execute(
-                "INSERT INTO inmuebles_visitante "
-                "(conjunto_id, tipo, nro, operacion, habitaciones, banos, m2, "
-                " precio, propietario_telefono, fuente, activo) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE)",
-                (cid, tipo, nro, operacion, hab, banos, m2, precio, tel),
-            )
-            conn.commit()
-    except Exception:
-        return _back("error")
-    return _back("creado")
+    datos = {"conjunto_id": cid, "operacion": operacion,
+             "tipo": (request.form.get("tipo") or "apartamento").strip().lower(),
+             "nro": (request.form.get("nro") or "").strip(),
+             "propietario_telefono": (request.form.get("propietario_telefono") or "").strip()}
+    for n in ("habitaciones", "banos", "m2", "precio"):
+        datos[n] = _parse_int_or_none(request.form.get(n))
+    r, status = _qr_api("/inmuebles", datos)
+    if status == 200:
+        return _back("creado")
+    if status == 400 and r.get("error") == "valores_invalidos":
+        return _back("valores_invalidos")
+    return _back("error")
 
 
 @petra_panel_bp.post("/visitante/inmuebles/<int:iid>/editar")
 def visitante_inmueble_editar(iid):
     _check_token()
     token = (request.form.get("token") or "").strip()
-    nro = (request.form.get("nro") or "").strip()
     operacion = (request.form.get("operacion") or "").strip()
-    tipo = (request.form.get("tipo") or "").strip().lower()
-    hab = _parse_int_or_none(request.form.get("habitaciones"))
-    banos = _parse_int_or_none(request.form.get("banos"))
-    m2 = _parse_int_or_none(request.form.get("m2"))
-    precio = _parse_int_or_none(request.form.get("precio"))
-    tel = (request.form.get("propietario_telefono") or "").strip() or None
-
+    volver = redirect(request.referrer or url_for(
+        "petra_panel.visitante_conjuntos", token=token))
     if operacion not in ("arriendo", "venta"):
-        return redirect(request.referrer or url_for(
-            "petra_panel.visitante_conjuntos", token=token))
-    tipos_validos = {"apartamento", "casa", "oficina", "parqueadero",
-                     "deposito", "habitacion", "local"}
-    if tipo not in tipos_validos:
-        tipo = None  # no cambiamos si viene vacio o invalido
-    if not nro:
-        nro = "(sin especificar)"
-    if precio is None or precio < 0:
-        precio = 0
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "SELECT conjunto_id FROM inmuebles_visitante WHERE id=%s",
-                (iid,),
-            ).fetchone()
-            if not row:
-                abort(404)
-            cid = row[0]
-            if tipo is None:
-                conn.execute(
-                    "UPDATE inmuebles_visitante SET nro=%s, operacion=%s, "
-                    "habitaciones=%s, banos=%s, m2=%s, precio=%s, "
-                    "propietario_telefono=%s WHERE id=%s",
-                    (nro, operacion, hab, banos, m2, precio, tel, iid),
-                )
-            else:
-                conn.execute(
-                    "UPDATE inmuebles_visitante SET nro=%s, operacion=%s, "
-                    "tipo=%s, habitaciones=%s, banos=%s, m2=%s, precio=%s, "
-                    "propietario_telefono=%s WHERE id=%s",
-                    (nro, operacion, tipo, hab, banos, m2, precio, tel, iid),
-                )
-            conn.commit()
-    except Exception:
-        return redirect(request.referrer or url_for(
-            "petra_panel.visitante_conjuntos", token=token))
-    return _inmueble_back(cid, token, "editado")
+        return volver
+    datos = {"operacion": operacion,
+             "tipo": (request.form.get("tipo") or "").strip().lower(),  # inválido: no cambia
+             "nro": (request.form.get("nro") or "").strip(),
+             "propietario_telefono": (request.form.get("propietario_telefono") or "").strip()}
+    for n in ("habitaciones", "banos", "m2", "precio"):
+        datos[n] = _parse_int_or_none(request.form.get(n))
+    r, status = _qr_api(f"/inmuebles/{iid}", datos, metodo="PATCH")
+    if status == 404:
+        abort(404)
+    if status != 200:
+        return volver
+    return _inmueble_back(r.get("conjunto_id"), token, "editado")
 
 
 @petra_panel_bp.post("/v2/inmuebles/eliminar-bulk")
@@ -6945,29 +6808,16 @@ def panel_v2_inmuebles_eliminar_bulk():
     _check_token()
     from flask import jsonify
     raw = (request.form.get("ids") or "").strip()
-    ids = []
     if raw:
-        for p in raw.split(","):
-            p = p.strip()
-            if p.isdigit():
-                ids.append(int(p))
+        ids = [int(p.strip()) for p in raw.split(",") if p.strip().isdigit()]
     else:
-        for v in request.form.getlist("ids[]"):
-            if str(v).isdigit():
-                ids.append(int(v))
+        ids = [int(v) for v in request.form.getlist("ids[]") if str(v).isdigit()]
     if not ids:
         return jsonify({"ok": False, "error": "sin_ids"}), 400
-    try:
-        with _db._conexion_directa(timeout=15) as conn:
-            cur = conn.execute(
-                "DELETE FROM inmuebles_visitante WHERE id = ANY(%s)", (ids,))
-            n = cur.rowcount if hasattr(cur, "rowcount") else len(ids)
-            conn.commit()
-        return jsonify({"ok": True, "eliminados": n})
-    except Exception as e:
-        import logging as _lg
-        _lg.getLogger(__name__).exception("[inmuebles bulk eliminar] fallo")
-        return jsonify({"ok": False, "error": str(e)}), 500
+    r, status = _qr_api("/inmuebles/eliminar", {"ids": ids})
+    if status != 200:
+        return jsonify({"ok": False, "error": r.get("error") or "bot_no_responde"}), 500
+    return jsonify({"ok": True, "eliminados": r.get("eliminados", 0)})
 
 
 @petra_panel_bp.post("/visitante/inmuebles/<int:iid>/eliminar")
@@ -6977,16 +6827,13 @@ def visitante_inmueble_eliminar(iid):
     y no se puede deshacer. Doble confirm en el frontend."""
     _check_token()
     token = (request.form.get("token") or "").strip()
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT conjunto_id FROM inmuebles_visitante WHERE id=%s",
-            (iid,)).fetchone()
-        if not row:
-            abort(404)
-        cid = row[0]
-        conn.execute("DELETE FROM inmuebles_visitante WHERE id=%s", (iid,))
-        conn.commit()
-    return _inmueble_back(cid, token, "eliminado")
+    r, status = _qr_api(f"/inmuebles/{iid}", metodo="DELETE")
+    if status == 404:
+        abort(404)
+    if status != 200:
+        return redirect(request.referrer or url_for(
+            "petra_panel.visitante_conjuntos", token=token, flash="error"))
+    return _inmueble_back(r.get("conjunto_id"), token, "eliminado")
 
 
 def _inmueble_back(cid, token, flash):
@@ -7025,10 +6872,8 @@ def visitante_inmueble_confirmar_y_ir(iid):
                 "SELECT nombre FROM conjuntos_visitante WHERE id = %s",
                 (row[5],)).fetchone()
             inm["conjunto_nombre"] = cv[0] if cv else ""
-            conn.execute(
-                "UPDATE inmuebles_visitante "
-                "   SET datos_confirmado_at = NOW() WHERE id=%s", (iid,))
-            conn.commit()
+        # La etapa es de propietarios: se marca por su API.
+        _propietarios_marcar(iid, "datos_confirmado_at")
     except Exception:
         import logging as _lg
         _lg.getLogger(__name__).exception(
@@ -7051,22 +6896,15 @@ def visitante_inmueble_confirmar_datos(iid):
     precio/m2. Luego el pipeline V2 lo tomará para oferta_servicio."""
     _check_token()
     token = (request.form.get("token") or "").strip()
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "SELECT conjunto_id FROM inmuebles_visitante WHERE id=%s",
-                (iid,)).fetchone()
-            if not row:
-                abort(404)
-            cid = row[0]
-            conn.execute(
-                "UPDATE inmuebles_visitante "
-                "   SET datos_confirmado_at = NOW() WHERE id=%s", (iid,))
-            conn.commit()
-    except Exception:
-        return redirect(request.referrer or url_for(
-            "petra_panel.visitante_conjuntos", token=token))
-    return _inmueble_back(cid, token, "datos_ok")
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute(
+            "SELECT conjunto_id FROM inmuebles_visitante WHERE id=%s",
+            (iid,)).fetchone()
+    if not row:
+        abort(404)
+    if not _propietarios_marcar(iid, "datos_confirmado_at"):
+        return _volver_con_flash("error_propietarios")
+    return _inmueble_back(row[0], token, "datos_ok")
 
 
 # Mapeo slot → (env var del template, columna timestamp a marcar).
@@ -7488,74 +7326,38 @@ def v2_inmuebles_enviar_etapa():
 def visitante_inmueble_toggle(iid):
     _check_token()
     token = (request.form.get("token") or "").strip()
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "SELECT conjunto_id, activo FROM inmuebles_visitante "
-                "WHERE id=%s", (iid,),
-            ).fetchone()
-            if not row:
-                abort(404)
-            cid = row[0]
-            conn.execute(
-                "UPDATE inmuebles_visitante SET activo = NOT activo "
-                "WHERE id=%s", (iid,),
-            )
-            conn.commit()
-    except Exception:
+    r, status = _qr_api(f"/inmuebles/{iid}/alternar", {"campo": "activo"})
+    if status == 404:
+        abort(404)
+    if status != 200:
         return redirect(request.referrer or url_for(
             "petra_panel.visitante_conjuntos", token=token))
-    return _inmueble_back(cid, token, "toggled")
+    return _inmueble_back(r.get("conjunto_id"), token, "toggled")
 
 
 @petra_panel_bp.post("/visitante/inmuebles/<int:iid>/toggle-gestion")
 def visitante_inmueble_toggle_gestion(iid):
-    """Toggle del flag gestionado_por_petra.
+    """Toggle del flag gestionado_por_petra (lo hace el bot QR).
     - FALSE → TRUE: guarda propietario_telefono actual en
       propietario_telefono_original y lo reemplaza por PETRA_OPERADOR_PHONE.
-    - TRUE → FALSE: restaura propietario_telefono desde el original y
-      limpia la columna de backup.
+    - TRUE → FALSE: restaura propietario_telefono desde el original.
     """
     _check_token()
     token = (request.form.get("token") or "").strip()
     operador = (os.environ.get("PETRA_OPERADOR_PHONE") or "").strip()
-    try:
+    r, status = _qr_api(f"/inmuebles/{iid}/gestion-petra",
+                        {"operador_telefono": operador})
+    if status == 404:
+        abort(404)
+    if status == 400 and r.get("error") == "falta_operador":
         with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "SELECT conjunto_id, gestionado_por_petra, propietario_telefono, "
-                "       propietario_telefono_original "
-                "FROM inmuebles_visitante WHERE id=%s", (iid,),
-            ).fetchone()
-            if not row:
-                abort(404)
-            cid_conj, gestionado, prop_actual, prop_orig = row
-            if not gestionado:
-                # FALSE → TRUE
-                if not operador:
-                    return _inmueble_back(cid_conj, token, "falta_operador_env")
-                conn.execute(
-                    "UPDATE inmuebles_visitante "
-                    "   SET gestionado_por_petra = TRUE, "
-                    "       propietario_telefono_original = COALESCE(propietario_telefono_original, propietario_telefono), "
-                    "       propietario_telefono = %s "
-                    " WHERE id = %s",
-                    (operador, iid),
-                )
-            else:
-                # TRUE → FALSE: restaurar el original si lo hay
-                conn.execute(
-                    "UPDATE inmuebles_visitante "
-                    "   SET gestionado_por_petra = FALSE, "
-                    "       propietario_telefono = COALESCE(propietario_telefono_original, propietario_telefono), "
-                    "       propietario_telefono_original = NULL "
-                    " WHERE id = %s",
-                    (iid,),
-                )
-            conn.commit()
-    except Exception:
+            fila = conn.execute("SELECT conjunto_id FROM inmuebles_visitante "
+                                "WHERE id=%s", (iid,)).fetchone()
+        return _inmueble_back(fila[0] if fila else None, token, "falta_operador_env")
+    if status != 200:
         return redirect(request.referrer or url_for(
             "petra_panel.visitante_conjuntos", token=token))
-    return _inmueble_back(cid_conj, token, "gestion_toggled")
+    return _inmueble_back(r.get("conjunto_id"), token, "gestion_toggled")
 
 
 @petra_panel_bp.post("/visitante/inmuebles/<int:iid>/toggle-inmobiliaria")
@@ -7564,26 +7366,13 @@ def visitante_inmueble_toggle_inmobiliaria(iid):
     teléfonos. Para taguear comercialmente."""
     _check_token()
     token = (request.form.get("token") or "").strip()
-    cid_conj = None
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                "SELECT conjunto_id FROM inmuebles_visitante WHERE id=%s",
-                (iid,),
-            ).fetchone()
-            if not row:
-                abort(404)
-            cid_conj = row[0]
-            conn.execute(
-                "UPDATE inmuebles_visitante "
-                "   SET es_inmobiliaria = NOT es_inmobiliaria "
-                " WHERE id=%s", (iid,),
-            )
-            conn.commit()
-    except Exception:
+    r, status = _qr_api(f"/inmuebles/{iid}/alternar", {"campo": "es_inmobiliaria"})
+    if status == 404:
+        abort(404)
+    if status != 200:
         return redirect(request.referrer or url_for(
             "petra_panel.visitante_conjuntos", token=token))
-    return _inmueble_back(cid_conj, token, "inmob_toggled")
+    return _inmueble_back(r.get("conjunto_id"), token, "inmob_toggled")
 
 
 @petra_panel_bp.get("/v2/demanda")
@@ -8508,53 +8297,14 @@ def panel_v2_conjunto_qr_paso_bulk():
     from flask import jsonify
     paso = (request.form.get("paso") or "").strip()
     mode = (request.form.get("mode") or "mark").strip()
-    col_map = {
-        "impreso":    "qr_impreso_at",
-        "bodega":     "qr_bodega_at",
-        "asignado":   "qr_asignado_at",
-        "enviado":    "qr_enviado_at",
-        "inventario": "inventario_recibido_at",
-        "material":   "material_recibido_at",
-    }
-    col = col_map.get(paso)
-    if paso == "conectado":
-        try:
-            with _db._conexion_directa(timeout=15) as conn:
-                if mode == "mark":
-                    conn.execute(
-                        "UPDATE conjuntos_visitante "
-                        "   SET qr_instalado = TRUE, "
-                        "       qr_instalado_en = COALESCE(qr_instalado_en, NOW()) "
-                        " WHERE qr_instalado = FALSE")
-                else:
-                    conn.execute(
-                        "UPDATE conjuntos_visitante "
-                        "   SET qr_instalado = FALSE, qr_instalado_en = NULL "
-                        " WHERE qr_instalado = TRUE")
-                conn.commit()
-            return jsonify({"ok": True, "paso": paso, "mode": mode})
-        except Exception:
-            import logging as _lg
-            _lg.getLogger(__name__).exception("[qr_paso bulk] conectado fallo")
-            return jsonify({"error": "db_error"}), 500
-    if not col:
+    _, status = _qr_api("/conjuntos/qr-paso-todos",
+                        {"paso": paso,
+                         "accion": "marcar" if mode == "mark" else "limpiar"})
+    if status == 400:
         return jsonify({"error": "paso_invalido"}), 400
-    try:
-        with _db._conexion_directa(timeout=15) as conn:
-            if mode == "mark":
-                conn.execute(
-                    f"UPDATE conjuntos_visitante SET {col} = NOW() "
-                    f" WHERE {col} IS NULL")
-            else:
-                conn.execute(
-                    f"UPDATE conjuntos_visitante SET {col} = NULL "
-                    f" WHERE {col} IS NOT NULL")
-            conn.commit()
-        return jsonify({"ok": True, "paso": paso, "mode": mode})
-    except Exception:
-        import logging as _lg
-        _lg.getLogger(__name__).exception("[qr_paso bulk] %s fallo", paso)
+    if status != 200:
         return jsonify({"error": "db_error"}), 500
+    return jsonify({"ok": True, "paso": paso, "mode": mode})
 
 
 @petra_panel_bp.post("/v2/conjuntos/<int:cid>/toggle-qr-paso")
@@ -8563,53 +8313,16 @@ def panel_v2_conjunto_toggle_qr_paso(cid):
     body/query: paso=impreso|bodega|asignado|enviado|inventario|material|conectado
     Devuelve {ok, paso, marcado}."""
     _check_token()
-    from flask import jsonify, request as _req
-    paso = ((_req.form.get("paso") or _req.args.get("paso")) or "").strip()
-    col_map = {
-        "impreso":    "qr_impreso_at",
-        "bodega":     "qr_bodega_at",
-        "asignado":   "qr_asignado_at",
-        "enviado":    "qr_enviado_at",
-        "inventario": "inventario_recibido_at",
-        "material":   "material_recibido_at",
-    }
-    if paso == "conectado":
-        # Reutiliza el toggle existente del flag qr_instalado.
-        try:
-            with _db._conexion_directa(timeout=10) as conn:
-                row = conn.execute(
-                    "UPDATE conjuntos_visitante "
-                    "   SET qr_instalado = NOT qr_instalado, "
-                    "       qr_instalado_en = CASE WHEN NOT qr_instalado "
-                    "                               THEN NOW() ELSE NULL END "
-                    " WHERE id = %s RETURNING qr_instalado",
-                    (cid,)).fetchone()
-                conn.commit()
-            if not row:
-                return jsonify({"error": "not_found"}), 404
-            return jsonify({"ok": True, "paso": paso, "marcado": bool(row[0])})
-        except Exception:
-            import logging as _lg
-            _lg.getLogger(__name__).exception("[qr_paso] toggle conectado fallo")
-            return jsonify({"error": "db_error"}), 500
-    col = col_map.get(paso)
-    if not col:
+    from flask import jsonify
+    paso = ((request.form.get("paso") or request.args.get("paso")) or "").strip()
+    r, status = _qr_api(f"/conjuntos/{cid}/qr-paso", {"paso": paso, "accion": "toggle"})
+    if status == 400:
         return jsonify({"error": "paso_invalido"}), 400
-    try:
-        with _db._conexion_directa(timeout=10) as conn:
-            row = conn.execute(
-                f"UPDATE conjuntos_visitante "
-                f"   SET {col} = CASE WHEN {col} IS NULL THEN NOW() ELSE NULL END "
-                f" WHERE id = %s RETURNING {col}",
-                (cid,)).fetchone()
-            conn.commit()
-        if not row:
-            return jsonify({"error": "not_found"}), 404
-        return jsonify({"ok": True, "paso": paso, "marcado": row[0] is not None})
-    except Exception:
-        import logging as _lg
-        _lg.getLogger(__name__).exception("[qr_paso] toggle %s fallo", paso)
+    if status == 404:
+        return jsonify({"error": "not_found"}), 404
+    if status != 200:
         return jsonify({"error": "db_error"}), 500
+    return jsonify({"ok": True, "paso": paso, "marcado": bool(r.get("marcado"))})
 
 
 @petra_panel_bp.get("/v2/salud-bot")
