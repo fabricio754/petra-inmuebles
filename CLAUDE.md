@@ -80,7 +80,7 @@ Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains).
 
 ## Scheduler
 
-Los crons del bot QR (`app/scheduler.py`) corren en `petra-inmuebles-prod`; los de propietarios (`app/propietarios/scheduler.py`) en `petra-propietarios-prod` (en el bot QR `PROPIETARIOS_ENABLED=0`). Ya no hay staging, así que no hay que preocuparse por doble-firing.
+Los crons del bot QR (`app/scheduler.py`) corren en `petra-inmuebles-prod`; los de propietarios (`app/propietarios/scheduler.py`) solo en `petra-propietarios-prod` (el bot QR no los importa: contrato `qr-aislado`). Ya no hay staging, así que no hay que preocuparse por doble-firing.
 
 Si alguna vez resucitamos staging (ver sección de abajo), **asegurarse** de que:
 - `SCHEDULER_ENABLED=0` en staging para que no dispare crons.

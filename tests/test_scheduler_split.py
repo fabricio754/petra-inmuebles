@@ -23,7 +23,7 @@ def test_registrar_jobs_propietarios_son_3():
                              "reconciliar_bienvenidas"]
 
 
-def _jobs_scheduler_qr(monkeypatch, propietarios_enabled):
+def _jobs_scheduler_qr(monkeypatch):
     from app import scheduler
     import apscheduler.schedulers.background as bg
     creados = []
@@ -39,7 +39,6 @@ def _jobs_scheduler_qr(monkeypatch, propietarios_enabled):
         def reschedule_job(self, *a, **kw):
             pass
     monkeypatch.setattr(bg, "BackgroundScheduler", _Fake)
-    monkeypatch.setenv("PROPIETARIOS_ENABLED", propietarios_enabled)
     monkeypatch.setenv("OUT_SPOOL_DRAIN_ON_START", "false")
     monkeypatch.setattr(scheduler, "aplicar_horarios_al_boot", lambda: None)
     from app import db
@@ -48,26 +47,14 @@ def _jobs_scheduler_qr(monkeypatch, propietarios_enabled):
     return creados[0].ids
 
 
-def test_scheduler_qr_sin_jobs_propietarios_si_flag_0(monkeypatch):
-    ids = _jobs_scheduler_qr(monkeypatch, "0")
+def test_scheduler_qr_nunca_corre_jobs_propietarios(monkeypatch):
+    """Fase 2.22: sin flag; los crons de propietarios solo en su servicio."""
+    monkeypatch.setenv("PROPIETARIOS_ENABLED", "1")  # ya no tiene efecto
+    ids = _jobs_scheduler_qr(monkeypatch)
     assert "reconciliar_bienvenidas" not in ids
     assert "petra_pipeline_inmuebles" not in ids
     assert "asistente_borradores" not in ids
     assert "petra_control_calidad" in ids
-
-
-def test_scheduler_qr_con_jobs_propietarios_si_flag_1(monkeypatch):
-    ids = _jobs_scheduler_qr(monkeypatch, "1")
-    assert "reconciliar_bienvenidas" in ids
-    assert "petra_pipeline_inmuebles" in ids
-    assert ids.count("asistente_borradores") == 1
-
-
-def test_reexports_legacy():
-    from app import scheduler, scheduler_propietarios as sp
-    assert scheduler._reconciliar_bienvenidas is sp._reconciliar_bienvenidas
-    assert scheduler._asistente_tick is sp._asistente_tick
-    assert callable(scheduler.iniciar_propietarios)
 
 
 def test_propietarios_server_no_carga_scheduler_qr_ni_panel():

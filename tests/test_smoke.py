@@ -121,11 +121,10 @@ def test_propietarios_server_health():
     assert data.get("service") == "petra-propietarios"
 
 
-def test_propietarios_enabled_cero_webhook_kapso_404():
-    """Con PROPIETARIOS_ENABLED=0, app.server no debe responder /webhook/kapso."""
+def test_bot_qr_no_atiende_kapso():
+    """El bot QR no tiene /webhook/kapso (vive en petra-propietarios-prod)."""
     import importlib
     import sys
-    os.environ["PROPIETARIOS_ENABLED"] = "0"
     for mod in ("app.server", "app"):
         if mod in sys.modules:
             del sys.modules[mod]
@@ -135,7 +134,7 @@ def test_propietarios_enabled_cero_webhook_kapso_404():
         client = app.server.app.test_client()
         resp = client.post("/webhook/kapso", json={})
         assert resp.status_code == 404, (
-            f"Con PROPIETARIOS_ENABLED=0, /webhook/kapso devolvió {resp.status_code}"
+            f"/webhook/kapso en el bot QR devolvió {resp.status_code}"
         )
     finally:
         os.environ.pop("PROPIETARIOS_ENABLED", None)

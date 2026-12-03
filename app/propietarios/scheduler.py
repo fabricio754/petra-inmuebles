@@ -37,10 +37,7 @@ def iniciar():
 
 
 def registrar_jobs(sched):
-    """Agrega los 3 jobs de propietarios a `sched`.
-
-    También lo usa app/scheduler.py mientras exista PROPIETARIOS_ENABLED=1
-    (transición: el bot QR todavía puede correrlos)."""
+    """Agrega los 3 jobs de propietarios a `sched`."""
     # Reconciliador de bienvenidas: sincroniza el funnel del panel con el
     # estado real de los mensajes (red de seguridad si el webhook pierde
     # algún status event). Idempotente.

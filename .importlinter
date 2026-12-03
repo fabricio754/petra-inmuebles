@@ -76,3 +76,29 @@ forbidden_modules =
     app.propietarios_server
     app.evals
     app.evals_e2e
+
+[importlinter:contract:qr-aislado]
+name = El bot QR no importa código de propietarios (Kapso y sus crons viven en su servicio)
+type = forbidden
+source_modules =
+    app.server
+    app.scheduler
+    app.webhook_worker
+    app.whatsapp
+    app.tools
+    app.petra
+    app.petra_core
+    app.petra_router
+    app.petra_match
+    app.petra_mcp
+    app.petra_agents
+    app.petra_visitante
+    app.bot_petra
+    app.evals
+    app.evals_e2e
+forbidden_modules =
+    app.propietarios
+    app.petra_kapso
+    app.asistente
+    app.scheduler_propietarios
+    app.propietarios_server
