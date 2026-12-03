@@ -6303,7 +6303,6 @@ def panel_v2_difusiones_confirmar():
     """
     _check_token()
     from flask import jsonify
-    from app import petra_kapso as _kapso_mod
     import json as _json
     import logging as _lg
 
@@ -6374,26 +6373,18 @@ def panel_v2_difusiones_confirmar():
         _lg.getLogger(__name__).exception("[panel_v2] difusiones confirmar fallo")
         return jsonify({"error": "db error"}), 500
 
-    # ─── Envío real via Kapso ─────────────────────────────────────────────
+    # ─── Envío real: lo hace el servicio de propietarios (Kapso) ──────────
     envio = {"ok": 0, "fallos": 0, "errores": [], "sin_telefono": 0}
     if enviar_real:
-        if not _kapso_mod._is_ready():
-            return jsonify({"error": "kapso_no_configurado",
-                            "msg": "Faltan env vars KAPSO_API_KEY / KAPSO_PHONE_NUMBER_ID"}), 500
-        # Idioma del template (si viene vacío, default es)
         lang_code = (tmpl.get("language") or tmpl.get("idioma") or "es").strip() or "es"
-        # Header con variables del template (si multimedia)
+        # Header con variables del template (si multimedia), con override
+        # opcional desde el paso 3 de la campaña.
         header_url_tpl = (tmpl.get("header") or {}).get("url") if tmpl.get("header") else None
         header_type_tpl = ((tmpl.get("header") or {}).get("type") or "").lower()
-        # Override opcional desde el paso 3 de la campaña
         header_url_final = header_url_override or header_url_tpl
         header_type_final = header_type_override or header_type_tpl
-
+        envios = []
         for d in destinatarios:
-            tel = d["telefono"]
-            if not tel or len(tel) < 10:
-                envio["sin_telefono"] += 1
-                continue
             components = []
             if header_url_final and header_type_final in ("image", "video", "document"):
                 components.append({
@@ -6404,59 +6395,27 @@ def panel_v2_difusiones_confirmar():
                     }],
                 })
             if d["body_params"]:
-                components.append({
-                    "type": "body",
-                    "parameters": d["body_params"],
-                })
-            resultado = _kapso_mod.send_template(
-                to=tel,
-                template_name=tmpl["name"],
-                language=lang_code,
-                components=components,
-            )
-            if resultado.get("ok"):
-                envio["ok"] += 1
-                # Persistir OUT en mensajes
-                try:
-                    _db.log_mensaje(
-                        tel, "OUT", f"kapso_template_{tmpl['name']}",
-                        d["mensaje"][:4000],
-                        payload={"template": tmpl["name"],
-                                 "lang": lang_code,
-                                 "inmueble_id": d["inmueble_id"],
-                                 "kapso_response": resultado.get("body")},
-                        wa_msg_id=resultado.get("message_id"),
-                    )
-                except Exception as e:
-                    _lg.getLogger(__name__).warning(
-                        "[difusion] log_mensaje fallo para %s: %s", tel, e)
-                # Tracking para integridad del click en botón: cuando el
-                # propietario toque "Ver mi publicación", el webhook mira el
-                # context.id (= wamid) para saber qué conjunto/inmueble usar.
-                wamid = resultado.get("message_id")
-                if wamid:
-                    try:
-                        with _db._conexion_directa(timeout=5) as _c2:
-                            _c2.execute(
-                                "INSERT INTO petra_bienvenidas_enviadas "
-                                "  (wamid, telefono, conjunto_id, inmueble_id, template_name) "
-                                "VALUES (%s, %s, %s, %s, %s) "
-                                "ON CONFLICT (wamid) DO NOTHING",
-                                (wamid, tel, d.get("conjunto_id"),
-                                 d.get("inmueble_id"), tmpl["name"]),
-                            )
-                            _c2.commit()
-                    except Exception as e:
-                        _lg.getLogger(__name__).warning(
-                            "[difusion] tracking bienvenida fallo wamid=%s: %s", wamid, e)
-            else:
-                envio["fallos"] += 1
-                if len(envio["errores"]) < 10:
-                    envio["errores"].append({
-                        "telefono": tel,
-                        "status": resultado.get("status"),
-                        "body": resultado.get("body"),
-                    })
+                components.append({"type": "body", "parameters": d["body_params"]})
+            envios.append({"inmueble_id": d["inmueble_id"], "components": components,
+                           "resumen": d["mensaje"]})
+        if envios:
+            try:
+                r = _interno.llamar(
+                    "propietarios", "/plantillas/enviar",
+                    {"template": tmpl["name"], "language": lang_code,
+                     "dedupe_conjunto": False, "envios": envios},
+                    timeout=90, origen="panel")
+            except _interno.ErrorInterno as e:
+                _lg.getLogger(__name__).exception("[difusion] propietarios fallo")
+                return jsonify({"error": (e.cuerpo or {}).get("error")
+                                or "propietarios_no_responde",
+                                "msg": "El servicio de propietarios no pudo enviar. "
+                                       "Probá de nuevo en un minuto."}), (e.status or 502)
+            fallos = r.get("fallos") or []
+            envio = {"ok": r.get("encolados", 0) if r.get("encolado") else len(r.get("ok") or []),
+                     "fallos": len(fallos), "errores": fallos[:10],
+                     "sin_telefono": len(r.get("sin_telefono") or []),
+                     "encolado": bool(r.get("encolado"))}
 
     total = len(destinatarios)
     costo = round(total * tmpl["price_usd"], 2)
@@ -6475,8 +6434,10 @@ def panel_v2_difusiones_confirmar():
         "ok": True,
         "status": "enviado" if enviar_real else "dry_run",
         "mensaje": (
-            f"Campaña enviada: {envio['ok']} ok, {envio['fallos']} fallos, "
-            f"{envio['sin_telefono']} sin teléfono."
+            ((f"Campaña encolada: {envio['ok']} envíos saliendo cada 2 s, "
+              if envio.get("encolado") else
+              f"Campaña enviada: {envio['ok']} ok, {envio['fallos']} fallos, ")
+             + f"{envio['sin_telefono']} sin teléfono.")
             if enviar_real else
             "Campaña en dry-run. Agregá ?enviar=1 para disparar real."
         ),

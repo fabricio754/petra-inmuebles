@@ -243,3 +243,47 @@ def test_enviar_fallo_no_marca(cliente, dos_inmuebles, monkeypatch):
     with psycopg.connect(os.environ["DATABASE_URL"]) as c:
         assert c.execute("SELECT ofrecer_petra_at FROM propietarios.seguimiento "
                          "WHERE inmueble_id = %s", (ids[0],)).fetchone() in (None, (None,))
+
+
+def test_enviar_con_resumen_guarda_mensaje(cliente, dos_inmuebles, monkeypatch):
+    """Difusión: sin dedupe, y el texto queda en propietarios.mensajes."""
+    from app.propietarios import petra_kapso
+    k = _KapsoFalso()
+    for nombre in ("_is_ready", "send_template"):
+        monkeypatch.setattr(petra_kapso, nombre, getattr(k, nombre))
+    ids, tel = dos_inmuebles
+    r = cliente.post("/interno/v1/plantillas/enviar", headers=_auth(), json={
+        "template": "promo_x", "dedupe_conjunto": False, "espaciar": False,
+        "envios": [{"inmueble_id": i, "components": [], "resumen": f"hola {i}"}
+                   for i in ids]})
+    assert r.status_code == 200 and len(r.get_json()["ok"]) == 2
+    assert len(k.enviados) == 2
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        filas = c.execute("SELECT tipo, resumen FROM propietarios.mensajes "
+                          "WHERE telefono = %s ORDER BY id", (tel,)).fetchall()
+        c.execute("DELETE FROM propietarios.mensajes WHERE telefono = %s", (tel,))
+        seg = c.execute("SELECT count(*) FROM propietarios.seguimiento "
+                        "WHERE inmueble_id = ANY(%s) AND bienvenida_at IS NOT NULL",
+                        (ids,)).fetchone()[0]
+    assert filas == [("kapso_template_promo_x", f"hola {ids[0]}"),
+                     ("kapso_template_promo_x", f"hola {ids[1]}")]
+    assert seg == 0                       # sin marcar_campo no toca etapas
+
+
+def test_enviar_telefono_corto_no_envia(cliente, dos_inmuebles, monkeypatch):
+    from app.propietarios import petra_kapso
+    k = _KapsoFalso()
+    for nombre in ("_is_ready", "send_template"):
+        monkeypatch.setattr(petra_kapso, nombre, getattr(k, nombre))
+    ids, _ = dos_inmuebles
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        c.execute("ALTER TABLE inmuebles_visitante DISABLE TRIGGER USER")
+        try:
+            c.execute("UPDATE inmuebles_visitante SET propietario_telefono = '123' "
+                      "WHERE id = %s", (ids[0],))
+        finally:
+            c.execute("ALTER TABLE inmuebles_visitante ENABLE TRIGGER USER")
+    r = cliente.post("/interno/v1/plantillas/enviar", headers=_auth(), json={
+        "template": "t", "dedupe_conjunto": False, "espaciar": False,
+        "envios": [{"inmueble_id": ids[0], "components": []}]})
+    assert r.get_json()["sin_telefono"] == [ids[0]] and not k.enviados

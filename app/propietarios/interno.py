@@ -98,7 +98,7 @@ ESPACIADO_S = 2      # pausa entre envíos para no saturar Kapso/Meta
 UMBRAL_FONDO = 5     # más de esto: responde ya y envía en segundo plano
 
 
-def _enviar_uno(conn, k, cfg, inm, components):
+def _enviar_uno(conn, k, cfg, inm, components, resumen=None):
     """Envía 1 plantilla, marca la etapa y registra el wamid.
     Devuelve (ok, detalle)."""
     iid, tel, conj = inm["id"], inm["telefono"], inm["conjunto_id"]
@@ -133,6 +133,15 @@ def _enviar_uno(conn, k, cfg, inm, components):
                 (wamid, tel, conj, iid, cfg["template"]))
         except Exception as e:
             log.warning("[interno] tracking bienvenida fallo wamid=%s: %s", wamid, e)
+    if resumen is not None:
+        try:
+            db.log_mensaje(tel, "OUT", f"kapso_template_{cfg['template']}",
+                           str(resumen)[:4000],
+                           payload={"template": cfg["template"], "lang": cfg["language"],
+                                    "inmueble_id": iid, "kapso_response": r.get("body")},
+                           wa_msg_id=wamid)
+        except Exception as e:
+            log.warning("[interno] log_mensaje fallo iid=%s: %s", iid, e)
     return True, {"id": iid, "message_id": wamid}
 
 
@@ -142,11 +151,11 @@ def _enviar_lote(k, cfg, lote, espaciado):
         # autocommit: los status de Kapso (sent/delivered) llegan mientras
         # el lote corre y necesitan ver ya la fila de petra_bienvenidas_enviadas.
         conn.autocommit = True
-        for i, (inm, comps) in enumerate(lote):
+        for i, (inm, comps, resumen) in enumerate(lote):
             if i and espaciado:
                 time.sleep(espaciado)
             try:
-                exito, det = _enviar_uno(conn, k, cfg, inm, comps)
+                exito, det = _enviar_uno(conn, k, cfg, inm, comps, resumen)
             except Exception as e:
                 log.exception("[interno] envío fallo iid=%s", inm["id"])
                 exito, det = False, {"id": inm["id"], "error": str(e)[:300]}
@@ -164,7 +173,10 @@ def plantillas_enviar():
 
     Body: {"template": "...", "language": "es", "phone_number_id": "...",
            "marcar_campo": "bienvenida_at" | null, "dedupe_conjunto": true,
-           "envios": [{"inmueble_id": 1, "components": [...]}, ...]}
+           "espaciar": true,
+           "envios": [{"inmueble_id": 1, "components": [...],
+                       "resumen": "texto"  # opcional: lo guarda en mensajes
+                      }, ...]}
     Hasta 5 envíos responde con el resultado; más, los manda en segundo
     plano cada 2 s y responde de una ("encolado": true).
     """
@@ -178,9 +190,11 @@ def plantillas_enviar():
         "phone_number_id": (d.get("phone_number_id") or "").strip() or None,
         "campo": campo,
         "dedupe": d.get("dedupe_conjunto", True) is not False,
+        "espaciado": ESPACIADO_S if d.get("espaciar", True) is not False else 0,
     }
     try:
-        envios = [(int(e["inmueble_id"]), list(e.get("components") or []))
+        envios = [(int(e["inmueble_id"]), list(e.get("components") or []),
+                   e.get("resumen"))
                   for e in (d.get("envios") or [])]
     except (TypeError, KeyError, ValueError):
         return jsonify({"error": "envios_invalidos"}), 400
@@ -191,7 +205,7 @@ def plantillas_enviar():
     if not k._is_ready():
         return jsonify({"error": "kapso_no_listo"}), 503
 
-    ids = [i for i, _ in envios]
+    ids = [e[0] for e in envios]
     with db._conexion_directa(timeout=20) as conn:
         filas = conn.execute(
             "SELECT id, propietario_telefono, conjunto_id FROM inmuebles_visitante "
@@ -199,25 +213,25 @@ def plantillas_enviar():
     datos = {f[0]: {"id": f[0], "telefono": (f[1] or "").strip(), "conjunto_id": f[2]}
              for f in filas}
     lote, sin_tel = [], []
-    for iid, comps in envios:
+    for iid, comps, resumen in envios:
         inm = datos.get(iid)
-        if not inm or not inm["telefono"]:
+        if not inm or len("".join(c for c in inm["telefono"] if c.isdigit())) < 10:
             sin_tel.append(iid)
         else:
-            lote.append((inm, comps))
+            lote.append((inm, comps, resumen))
 
     if len(lote) <= UMBRAL_FONDO:
-        ok, fallos = _enviar_lote(k, cfg, lote, ESPACIADO_S)
+        ok, fallos = _enviar_lote(k, cfg, lote, cfg["espaciado"])
         return jsonify({"ok": ok, "fallos": fallos, "sin_telefono": sin_tel,
                         "encolado": False})
 
     def _fondo():
         try:
-            _enviar_lote(k, cfg, lote, ESPACIADO_S)
+            _enviar_lote(k, cfg, lote, cfg["espaciado"])
         except Exception:
             log.exception("[interno] lote en segundo plano fallo")
 
     threading.Thread(target=_fondo, daemon=True).start()
     return jsonify({"ok": [], "fallos": [], "sin_telefono": sin_tel,
                     "encolado": True, "encolados": len(lote),
-                    "delay_segundos": ESPACIADO_S})
+                    "delay_segundos": cfg["espaciado"]})

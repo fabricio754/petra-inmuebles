@@ -3,6 +3,8 @@ import os
 
 import pytest
 
+from tests.test_interno import dos_inmuebles  # noqa: F401  (fixture)
+
 os.environ.setdefault("PANEL_TOKEN", "test-panel-token")
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
@@ -60,3 +62,40 @@ def test_propietarios_caido(panel, monkeypatch):
     r = _post(cliente, [7])
     assert r.status_code == 502
     assert r.get_json()["error"] == "propietarios_no_responde"
+
+
+def test_difusion_delega_en_propietarios(panel, monkeypatch, dos_inmuebles):
+    """La difusión real arma componentes y se la pasa a propietarios."""
+    import psycopg
+    pp, cliente = panel
+    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+        fila = c.execute(
+            "SELECT id, conjunto_id FROM inmuebles_visitante "
+            " WHERE activo AND conjunto_id IS NOT NULL "
+            "   AND length(regexp_replace(propietario_telefono, '\\D', '', 'g')) >= 10 "
+            " LIMIT 1").fetchone()
+    if not fila:
+        pytest.skip("sin inmuebles activos")
+    monkeypatch.setattr(pp, "_tmpl_by_name", lambda n: {
+        "name": "promo_x", "display": "Promo", "category": "MARKETING",
+        "body": "Hola {{1}}", "variables": [{"id": "1", "source": "conjunto_nombre"}],
+        "header": {"type": "image", "url": "https://x/y.jpg"},
+        "price_usd": 0.01, "language": "es"})
+    llamadas = []
+
+    def falso(servicio, ruta, datos=None, **kw):
+        llamadas.append(datos)
+        return {"ok": [{"id": e["inmueble_id"]} for e in datos["envios"]],
+                "fallos": [], "sin_telefono": [], "encolado": False}
+
+    monkeypatch.setattr(pp._interno, "llamar", falso)
+    tok = os.environ["PANEL_TOKEN"]
+    r = cliente.post(f"/panel/petra/v2/difusiones/confirmar?token={tok}",
+                     data={"template": "promo_x", "enviar": "1",
+                           "conjunto": str(fila[1])})
+    assert r.status_code == 200, r.get_data(as_text=True)
+    (datos,) = llamadas
+    assert datos["template"] == "promo_x" and datos["dedupe_conjunto"] is False
+    e = next(x for x in datos["envios"] if x["inmueble_id"] == fila[0])
+    assert e["components"][0]["type"] == "header" and e["resumen"]
+    assert r.get_json()["envio"]["ok"] == len(datos["envios"])
