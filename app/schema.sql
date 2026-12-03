@@ -74,11 +74,18 @@ ALTER TABLE IF EXISTS contactos
 ALTER TABLE IF EXISTS pipeline ADD COLUMN IF NOT EXISTS requires_human BOOLEAN DEFAULT FALSE;
 
 -- Marcas internas (ej. si ya se importaron los datos de la Sheet).
-CREATE TABLE IF NOT EXISTS meta (
-  clave VARCHAR(100) PRIMARY KEY,
-  valor TEXT,
-  actualizado TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- Solo en una DB nueva: la 015 la parte en qr/panel/propietarios.meta y la
+-- 018 borra la vista public.meta (no recrearla después).
+DO $$
+BEGIN
+  IF to_regclass('public.meta') IS NULL AND to_regclass('qr.meta') IS NULL THEN
+    CREATE TABLE meta (
+      clave VARCHAR(100) PRIMARY KEY,
+      valor TEXT,
+      actualizado TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  END IF;
+END $$;
 
 -- Bitácora de mensajes del bot (entrada y salida), para auditoría y panel.
 -- "direccion": 'in' (del contacto hacia el bot) o 'out' (del bot hacia el contacto).

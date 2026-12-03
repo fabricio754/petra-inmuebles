@@ -65,7 +65,13 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 - Roles: el bot QR usa el usuario dueño; `petra_prop`, `petra_panel`, `petra_social` para los demás.
 - Cada servicio elige su rol con env `PETRA_DB_ROL=<rol>`. La clave sale de `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`. Rollback = borrar `PETRA_DB_ROL`.
 - Al arrancar, el bot corre `public.petra_permisos()`: cada rol escribe en su schema y en las tablas de `public`; solo lee lo de otros servicios. Si agregás una tabla nueva a un schema de servicio, los permisos se recalculan en el próximo arranque del bot.
-- Migraciones aplicadas en prod: 001–013. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
+- Migraciones aplicadas en prod: 001–018. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
+- `mensajes` y `meta` están partidas por servicio (014/015). Escribí con `db.tabla_mensajes(conn, tipo)` / `db.tabla_meta(conn, servicio)`. `public.mensajes` es vista de solo lectura (017); `public.meta` ya no existe (018).
+- Etapas del pipeline de propietarios viven en `propietarios.seguimiento` (PK `inmueble_id`); las columnas viejas de `inmuebles_visitante` se borraron (016).
+
+## Panel aislado (Fase 2)
+
+El panel no importa código del bot QR ni de propietarios (contrato `panel-aislado` en `.importlinter`, lo valida pytest). Para leer config o hacer acciones del bot usa la API interna `/interno/v1/*` (`app/interno.py:llamar`, Bearer `PETRA_INTERNO_TOKEN`; en el panel `_qr_api` / `_qr_ok`). Cambios que tocan bot + panel van en dos PR: primero la API en el bot (esperar que esté live), después el panel. Pendiente: los evals todavía corren dentro del panel (excepción en `.importlinter`).
 
 Servicio apagado:
 - `petra-staging` — suspendido el 2026-12-01. Tenía la rama `develop` y compartía DB con prod (riesgo real). Lo cerramos porque CI (pytest + evals + Claude Approvals) atrapa lo que antes probábamos ahí, y porque un error en staging volteaba prod.

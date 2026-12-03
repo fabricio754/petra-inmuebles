@@ -264,6 +264,8 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      solo del bot QR y `public.mensajes` es de solo lectura para propietarios
      y panel. Se inhabilitó (410) la campaña vieja `enviar-pregunta-reactivacion`
      del panel, que enviaba WhatsApp directo.
+   - ✅ 2.19 (migración 018): se borra la vista `public.meta`; cada servicio
+     usa su `meta`. `schema.sql` solo crea `meta` en una DB nueva.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
