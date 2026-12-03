@@ -1284,16 +1284,16 @@ def accion_agente_responder(cid):
     dest = "petra_panel.panel_v2_agente_ficha" if use_v2 else "petra_panel.ficha_agente"
     if not texto:
         return redirect(url_for(dest, cid=cid, token=token, flash="vacio"))
-    with _db._conexion_directa(timeout=10) as conn:
-        row = conn.execute(
-            "SELECT telefono FROM petra_contactos WHERE id = %s", (cid,)
-        ).fetchone()
-    if not row:
+    # El envío lo hace el bot (queda en su chat).
+    cuerpo, status = _qr_api(f"/contactos/{cid}/responder", {"texto": texto})
+    if status == 404:
         abort(404)
-    tel = row[0]
-    from app import petra_wa
-    r = petra_wa.send_text(tel, texto)
-    flash = "enviado" if r.get("ok") else f"error:{str(r)[:80]}"
+    if status == 200:
+        flash = "enviado"
+    elif status is None:
+        flash = "error:bot no respondió"
+    else:
+        flash = f"error:{str((cuerpo or {}).get('detalle') or cuerpo)[:80]}"
     return redirect(url_for(dest, cid=cid, token=token, flash=flash))
 
 
