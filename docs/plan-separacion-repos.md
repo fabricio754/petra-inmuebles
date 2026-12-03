@@ -255,6 +255,9 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
      viejas de `inmuebles_visitante`. El cron de propietarios crea la fila de
      seguimiento si falta (antes la creaba el trigger al insertar).
      `schema.sql` solo crea esas columnas en una DB nueva, antes de la 016.
+   - ✅ 2.16: `POST /interno/v1/contactos/<id>/responder` en el bot (respuesta
+     manual del panel por WhatsApp). Solo API; el panel la usa en 2.17 y
+     con eso deja de escribir en `qr.mensajes`.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas
