@@ -44,23 +44,28 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 
 ## Arquitectura: servicios en Render
 
-El repo tiene **dos entry points** de Flask:
-- `app/server.py:app` — bot (webhooks de WhatsApp/Kapso, scheduler, flujos).
-- `app/panel_server.py:app` — panel admin (`/panel/petra/*`).
+El repo tiene **tres entry points** de Flask:
+- `app/server.py:app` — bot QR (webhooks WhatsApp/Meta, ~20 crons, MCP en `/mcp`).
+- `app/propietarios/server.py:app` — bot propietarios (número Petra vía Kapso, 3 crons).
+- `app/panel_server.py:app` — panel admin (`/panel/petra?token=…` = v1, `/panel/petra/v2?token=…` = v2).
 
-Ambos comparten la misma DB `petra-db-prod` y el mismo código de `app/`.
-
-Servicios activos en Render:
-- `petra-inmuebles-prod` (bot + panel, por ahora en el mismo servicio) — rama `main` → petra-inmuebles.onrender.com + panel.soypetra.com. Start: `gunicorn app.server:app`.
-- `petra-web-prod` (landing) — rama `main` → soypetra.com.
-- `petra-social-api-prod` (API redes) — rama `main` → petra-social-api.onrender.com.
+Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
+- `petra-inmuebles-prod` — bot QR. petra-inmuebles.onrender.com. Auto-deploy: after CI checks pass. **Único que aplica `schema.sql` y migraciones.** Todavía registra el panel también (falta `ENABLE_PANEL=0`).
+- `petra-propietarios-prod` — bot propietarios. Auto-deploy: apagado (se despliega a mano). `PETRA_PIPELINE_INMUEBLES_PAUSADO=1`.
+- `petra-panel-prod` — panel. panel.soypetra.com. Auto-deploy: en cada commit.
+- `petra-social-api-prod` — API redes (repo `petra-videos`, Node).
+- `petra-web-prod` — landing soypetra.com.
 - Postgres `petra-db-prod` — única DB. Backup = Point-in-Time Recovery (3 días).
 
-**Separación en curso:** vamos a dividir `petra-inmuebles-prod` en dos servicios:
-- `petra-bot-prod` — bot, scheduler, webhooks. Start command: `gunicorn app.server:app` + env `ENABLE_PANEL=0`.
-- `petra-panel-prod` — panel admin. Start command: `gunicorn app.panel_server:app`. Dominio: `panel.soypetra.com`.
+**Variables de entorno en Render:** las cambia Fabricio (o su Claude Chat con navegador). Claves y tokens nunca pasan por este chat. Secretos compartidos en el env group `petra-shared-secrets` (linkeado a bot, propietarios y panel).
 
-La separación permite deploys independientes (cambiar el panel no reinicia el bot).
+## Un usuario de DB por servicio (migración 011)
+
+- Schemas por dueño: `qr`, `propietarios`, `panel`, `social`. En `public` quedan vistas con el nombre viejo.
+- Roles: el bot QR usa el usuario dueño; `petra_prop`, `petra_panel`, `petra_social` para los demás.
+- Cada servicio elige su rol con env `PETRA_DB_ROL=<rol>`. La clave sale de `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`. Rollback = borrar `PETRA_DB_ROL`.
+- Al arrancar, el bot corre `public.petra_permisos()`: cada rol escribe en su schema y en las tablas de `public`; solo lee lo de otros servicios. Si agregás una tabla nueva a un schema de servicio, los permisos se recalculan en el próximo arranque del bot.
+- Migraciones aplicadas en prod: 001–013. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
 
 Servicio apagado:
 - `petra-staging` — suspendido el 2026-12-01. Tenía la rama `develop` y compartía DB con prod (riesgo real). Lo cerramos porque CI (pytest + evals + Claude Approvals) atrapa lo que antes probábamos ahí, y porque un error en staging volteaba prod.
@@ -69,7 +74,7 @@ Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains).
 
 ## Scheduler
 
-El scheduler (`app/scheduler.py`) corre en `petra-inmuebles-prod` con env var `SCHEDULER_ENABLED=1`. Ya no hay staging, así que no hay que preocuparse por doble-firing.
+Los crons del bot QR (`app/scheduler.py`) corren en `petra-inmuebles-prod`; los de propietarios (`app/propietarios/scheduler.py`) en `petra-propietarios-prod` (en el bot QR `PROPIETARIOS_ENABLED=0`). Ya no hay staging, así que no hay que preocuparse por doble-firing.
 
 Si alguna vez resucitamos staging (ver sección de abajo), **asegurarse** de que:
 - `SCHEDULER_ENABLED=0` en staging para que no dispare crons.
