@@ -271,3 +271,33 @@ def briefing_valentina():
     from app.scheduler import _petra_briefing_valentina
     _petra_briefing_valentina()
     return jsonify({"ok": True})
+
+
+# ── Lectura para pantallas del panel ────────────────────────────────────────
+
+def _iso(v):
+    return v.isoformat() if hasattr(v, "isoformat") else v
+
+
+@petra_config_bp.get("/config/vista")
+@requiere_token
+def config_vista():
+    """Lo que el panel muestra de la config de agentes: textos, reglas de
+    nudges y presets del simulador (con su estado real). Fechas en ISO."""
+    from app.petra_agents import nudges, simulador, textos
+    lista_textos = [{**t, "updated_at": _iso(t.get("updated_at"))}
+                    for t in textos.listar_textos()]
+    reglas = [{**r, "created_at": _iso(r.get("created_at")),
+               "updated_at": _iso(r.get("updated_at"))}
+              for r in nudges.listar_reglas(solo_activas=False)]
+    presets = []
+    for k, v in simulador.PRESETS.items():
+        presets.append({
+            "key": k, "label": v["label"], "contexto": v.get("contexto", ""),
+            "grupo": v.get("grupo", "otros"), "categoria": v.get("categoria", "otros"),
+            "textos_claves": list(v.get("textos_claves", [])),
+            "transiciones": v.get("transiciones", []),
+            "estado_real": simulador.estado_real_del_preset(k),
+        })
+    return jsonify({"ok": True, "textos": lista_textos, "nudges": reglas,
+                    "presets": presets})

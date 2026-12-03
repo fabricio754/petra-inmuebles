@@ -81,3 +81,13 @@ def test_botones_override_invalido(cliente):
     cli, _ = cliente
     r = cli.post("/interno/v1/botones/override", headers=H, json={})
     assert r.status_code == 400
+
+
+def test_config_vista(cliente):
+    cli, _ = cliente
+    cli.post("/interno/v1/textos", headers=H, json={"clave": CLAVE, "contenido": "x"})
+    d = cli.get("/interno/v1/config/vista", headers=H).get_json()
+    t = next(t for t in d["textos"] if t["clave"] == CLAVE)
+    assert isinstance(t["updated_at"], str)
+    assert d["presets"] and {"key", "label", "estado_real"} <= set(d["presets"][0])
+    assert isinstance(d["nudges"], list)
