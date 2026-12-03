@@ -23,6 +23,7 @@ forbidden_modules =
     app.petra_mcp
     app.petra_agents
     app.petra_visitante
+    app.bot_petra
     app.petra_panel
     app.panel_server
 
