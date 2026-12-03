@@ -25,12 +25,10 @@ def test_tabla_meta(conn):
         assert db.tabla_meta(conn, s) == f"{s}.meta"
 
 
-def test_vista_une_y_permisos(conn):
+def test_sin_vista_y_permisos(conn):
     from tests.test_usuarios_servicio import _permite
-    for s in ("qr", "panel", "propietarios"):
-        conn.execute(f"INSERT INTO {s}.meta (clave, valor) VALUES ('test015_{s}', 'x')")
-    n = conn.execute("SELECT count(*) FROM meta WHERE clave LIKE 'test015_%'").fetchone()[0]
-    assert n == 3
+    # 018: la vista public.meta ya no existe (cada servicio usa la suya).
+    assert conn.execute("SELECT to_regclass('public.meta')").fetchone()[0] is None
     conn.execute("SELECT public.petra_permisos()")
     ins = "INSERT INTO {}.meta (clave, valor) VALUES ('test015_z', 'x')"
     assert _permite(conn, "petra_prop", ins.format("propietarios"))

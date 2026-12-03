@@ -57,7 +57,7 @@ def test_permisos_por_servicio():
             assert not _permite(c, rol, "UPDATE qr.petra_textos SET clave = clave WHERE false")
             # la vista de public no sirve para saltarse el candado
             assert not _permite(c, rol, "UPDATE petra_textos SET clave = clave WHERE false")
-            assert not _permite(c, rol, "ALTER TABLE meta ADD COLUMN IF NOT EXISTS zz INT")
+            assert not _permite(c, rol, "ALTER TABLE qr.meta ADD COLUMN IF NOT EXISTS zz INT")
 
         assert _permite(c, "petra_prop",
                         "UPDATE propietarios.seguimiento SET mandato_nota = mandato_nota WHERE false")
