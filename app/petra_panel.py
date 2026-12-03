@@ -2259,6 +2259,14 @@ def admin_enviar_pregunta_reactivacion():
       ?limit=N      → corta después de N envíos (para probar con 1)
       ?offset=N     → salta los primeros N
     """
+    # INHABILITADO (Fase 2): campaña única de oct-2026. El panel ya no envía
+    # WhatsApp ni escribe chats del bot (migración 017); un envío nuevo va
+    # por la API del bot (/interno/v1).
+    return ("Endpoint inhabilitado. Para una nueva campaña, crear una ruta "
+            "en el bot (/interno/v1).",
+            410, {"Content-Type": "text/plain; charset=utf-8"})
+
+    # Código original preservado abajo (muerto). NO se ejecuta.
     _check_token()
     from app import petra_wa as _pwa_tpl
     import time as _time
