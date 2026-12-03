@@ -219,12 +219,9 @@ def test_enviar_marca_registra_y_deduplica(cliente, dos_inmuebles, monkeypatch):
         marcados = c.execute("SELECT count(*) FROM propietarios.seguimiento "
                              "WHERE inmueble_id = ANY(%s) AND bienvenida_at IS NOT NULL",
                              (ids,)).fetchone()[0]
-        viejas = c.execute("SELECT count(*) FROM inmuebles_visitante "
-                           "WHERE id = ANY(%s) AND bienvenida_at IS NOT NULL",
-                           (ids,)).fetchone()[0]
         reg = c.execute("SELECT inmueble_id, template_name FROM petra_bienvenidas_enviadas "
                         "WHERE telefono = %s", (tel,)).fetchall()
-    assert marcados == 2 and viejas == 2          # trigger 007 refleja en las viejas
+    assert marcados == 2
     assert len(reg) == 1 and reg[0][1] == "bienvenida_x"
 
 

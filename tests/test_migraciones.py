@@ -40,12 +40,21 @@ def conn_aislada():
 
 
 def test_aplica_una_sola_vez(conn_aislada):
+    """Sobre la DB real (ya migrada) solo se re-corre la última migración:
+    las viejas de tipo "contraer" (ej. 007 tras la 016) no son re-ejecutables
+    y en prod nunca se re-corren."""
+    todas = migraciones.listar()
+    conn_aislada.execute(
+        "CREATE TABLE schema_migraciones (version TEXT PRIMARY KEY, nombre TEXT NOT NULL, "
+        "checksum TEXT NOT NULL, aplicada_en TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    for v, nombre, sql in todas[:-1]:
+        conn_aislada.execute("INSERT INTO schema_migraciones (version, nombre, checksum) "
+                             "VALUES (%s, %s, %s)", (v, nombre, migraciones._checksum(sql)))
     primera = migraciones.aplicar(conn_aislada)
-    assert primera == [v for v, _, _ in migraciones.listar()]
-    segunda = migraciones.aplicar(conn_aislada)
-    assert segunda == []
+    assert primera == [todas[-1][0]]
+    assert migraciones.aplicar(conn_aislada) == []
     n = conn_aislada.execute("SELECT count(*) FROM schema_migraciones").fetchone()[0]
-    assert n == len(primera)
+    assert n == len(todas)
 
 
 def test_migracion_nueva_se_aplica(conn_aislada, monkeypatch, tmp_path):

@@ -248,6 +248,14 @@ def _reconciliar_bienvenidas():
         log.exception("[reconciliar_bienvenidas] paso kapso fallo")
 
 
+
+def _marcar_etapa(conn, iid, campo):
+    """Pone NOW() en la etapa del seguimiento; crea la fila si no existe."""
+    conn.execute(
+        f"INSERT INTO propietarios.seguimiento (inmueble_id, {campo}, actualizado_en) "
+        f"VALUES (%s, NOW(), NOW()) ON CONFLICT (inmueble_id) DO UPDATE "
+        f"SET {campo} = NOW(), actualizado_en = NOW()", (iid,))
+
 def _petra_pipeline_inmuebles_avanzar():
     """Avanza inmuebles entre etapas disparando plantillas vía Kapso.
 
@@ -331,7 +339,7 @@ def _petra_pipeline_inmuebles_avanzar():
                 rows = conn.execute(
                     "SELECT i.id, i.propietario_telefono, i.conjunto_id "
                     "  FROM inmuebles_visitante i "
-                    "  JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
+                    "  LEFT JOIN propietarios.seguimiento s ON s.inmueble_id = i.id "
                     " WHERE i.activo = TRUE "
                     "   AND i.propietario_telefono IS NOT NULL "
                     "   AND i.propietario_telefono <> '' "
@@ -356,10 +364,7 @@ def _petra_pipeline_inmuebles_avanzar():
                             "   AND s.bienvenida_at IS NOT NULL LIMIT 1",
                             (tel, conj, inm_id)).fetchone()
                     if _dup:
-                        conn.execute(
-                            "UPDATE propietarios.seguimiento "
-                            "   SET bienvenida_at = NOW() WHERE inmueble_id = %s",
-                            (inm_id,))
+                        _marcar_etapa(conn, inm_id, "bienvenida_at")
                         conn.commit()
                         enviados += 1
                         log.info("[pipeline_inm] bienvenida dedup inm=%s "
@@ -369,10 +374,7 @@ def _petra_pipeline_inmuebles_avanzar():
                     r = _k.send_template(tel, tpl_bv, language=lang,
                                          phone_number_id_override=phone_bv)
                     if r.get("ok"):
-                        conn.execute(
-                            "UPDATE propietarios.seguimiento "
-                            "   SET bienvenida_at = NOW() WHERE inmueble_id = %s",
-                            (inm_id,))
+                        _marcar_etapa(conn, inm_id, "bienvenida_at")
                         conn.commit()
                         enviados += 1
                         log.info("[pipeline_inm] bienvenida inm=%s tel=%s", inm_id, tel)
@@ -411,10 +413,7 @@ def _petra_pipeline_inmuebles_avanzar():
                             "   AND s.ofrecer_petra_at IS NOT NULL LIMIT 1",
                             (tel, conj, inm_id)).fetchone()
                     if _dup:
-                        conn.execute(
-                            "UPDATE propietarios.seguimiento "
-                            "   SET ofrecer_petra_at = NOW() WHERE inmueble_id = %s",
-                            (inm_id,))
+                        _marcar_etapa(conn, inm_id, "ofrecer_petra_at")
                         conn.commit()
                         enviados += 1
                         log.info("[pipeline_inm] oferta_servicio dedup inm=%s "
@@ -424,10 +423,7 @@ def _petra_pipeline_inmuebles_avanzar():
                     r = _k.send_template(tel, tpl_os, language=lang,
                                          phone_number_id_override=phone_os)
                     if r.get("ok"):
-                        conn.execute(
-                            "UPDATE propietarios.seguimiento "
-                            "   SET ofrecer_petra_at = NOW() WHERE inmueble_id = %s",
-                            (inm_id,))
+                        _marcar_etapa(conn, inm_id, "ofrecer_petra_at")
                         conn.commit()
                         enviados += 1
                         log.info("[pipeline_inm] oferta_servicio inm=%s tel=%s", inm_id, tel)
@@ -466,10 +462,7 @@ def _petra_pipeline_inmuebles_avanzar():
                             "   AND s.ofrecer_credito_at IS NOT NULL LIMIT 1",
                             (tel, conj, inm_id)).fetchone()
                     if _dup:
-                        conn.execute(
-                            "UPDATE propietarios.seguimiento "
-                            "   SET ofrecer_credito_at = NOW() WHERE inmueble_id = %s",
-                            (inm_id,))
+                        _marcar_etapa(conn, inm_id, "ofrecer_credito_at")
                         conn.commit()
                         enviados += 1
                         log.info("[pipeline_inm] oferta_credito dedup inm=%s "
@@ -479,10 +472,7 @@ def _petra_pipeline_inmuebles_avanzar():
                     r = _k.send_template(tel, tpl_oc, language=lang,
                                          phone_number_id_override=phone_oc)
                     if r.get("ok"):
-                        conn.execute(
-                            "UPDATE propietarios.seguimiento "
-                            "   SET ofrecer_credito_at = NOW() WHERE inmueble_id = %s",
-                            (inm_id,))
+                        _marcar_etapa(conn, inm_id, "ofrecer_credito_at")
                         conn.commit()
                         enviados += 1
                         log.info("[pipeline_inm] oferta_credito inm=%s tel=%s", inm_id, tel)
