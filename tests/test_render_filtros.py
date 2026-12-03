@@ -12,8 +12,6 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILTROS = json.load(open(os.path.join(RAIZ, "docs", "render-filtros.json"), encoding="utf-8"))
 ENTRADAS = {
     "petra-inmuebles-prod": ["app.server"],
-    "petra-panel-prod": ["app.panel_server"],
-    "petra-propietarios-prod": ["app.propietarios.server", "app.propietarios_server"],
 }
 
 

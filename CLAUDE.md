@@ -44,6 +44,12 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 - Solo el check `evals` bloquea merge. Workflows viejos no relacionados pueden estar rojos.
 - La rama `develop` fue eliminada el 2026-12-01 (staging se apagó, ver más abajo). Si la ves resurgir, es un error.
 
+## ⚠ Fase 4: panel y propietarios tienen su propio repo
+
+Desde el 2026-12-03 `petra-panel-prod` despliega desde `fabricio754/petra-panel` y `petra-propietarios-prod` desde `fabricio754/petra-propietarios`. **El código de panel y propietarios que sigue en este repo está muerto**: no se despliega. Cambios de panel/propietarios → PR en su repo. Se borra de acá en el paso 4.4 (ver `docs/plan-separacion-repos.md`).
+
+Este repo es el **dueño del código común** (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) y de `contrato/interno_v1.json`. Si cambiás algo de eso, copialo a los otros dos repos (cada uno tiene `scripts/comparar_comun.sh`). Ruta interna nueva para el panel: primero acá (contrato + ruta), deploy, después en `petra-panel`.
+
 ## Arquitectura: servicios en Render
 
 El repo tiene **tres entry points** de Flask:
@@ -52,9 +58,9 @@ El repo tiene **tres entry points** de Flask:
 - `app/panel_server.py:app` — panel admin (`/panel/petra?token=…` = v1, `/panel/petra/v2?token=…` = v2).
 
 Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
-- `petra-inmuebles-prod` — bot QR. petra-inmuebles.onrender.com. Auto-deploy: after CI checks pass. **Único que aplica `schema.sql` y migraciones.** Todavía registra el panel también (falta `ENABLE_PANEL=0`).
-- `petra-propietarios-prod` — bot propietarios. Auto-deploy: apagado (se despliega a mano). `PETRA_PIPELINE_INMUEBLES_PAUSADO=1`.
-- `petra-panel-prod` — panel. panel.soypetra.com. Auto-deploy: en cada commit.
+- `petra-inmuebles-prod` — bot QR. petra-inmuebles.onrender.com. Auto-deploy: after CI checks pass. Pre-deploy: `python -m app.migraciones --predeploy`. **Único que aplica `schema.sql` y migraciones.**
+- `petra-propietarios-prod` — bot propietarios. Repo `petra-propietarios`. Auto-deploy: after CI checks pass. `PETRA_PIPELINE_INMUEBLES_PAUSADO=1`.
+- `petra-panel-prod` — panel. panel.soypetra.com. Repo `petra-panel`. Auto-deploy: after CI checks pass.
 - `petra-social-api-prod` — API redes (repo `petra-videos`, Node).
 - `petra-web-prod` — landing soypetra.com.
 - Postgres `petra-db-prod` — única DB. Backup = Point-in-Time Recovery (3 días).
