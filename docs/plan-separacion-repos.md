@@ -269,6 +269,8 @@ Notas de Fase 0: las carpetas del bot QR y del panel NO se mueven ahora
    - ✅ 2.20: API de evals en el bot (`/evals/casos`, `/evals/correr`,
      `/evals-e2e/correr`). El panel la usa en 2.21 y se quita la excepción de
      `.importlinter`.
+   - ✅ 2.21: el panel pide los evals al bot. `.importlinter` sin
+     excepciones: el panel no importa nada del bot ni de propietarios.
 3. **Eventos entre bots** con patrón *outbox*: tabla `eventos` en el
    schema del emisor + consumidor en el receptor (ej. "QR registró un
    inmueble" → Propietarios arranca bienvenida/pipeline). Sin colas

@@ -1964,65 +1964,35 @@ def tool_calls_vista():
 
 @petra_panel_bp.get("/evals")
 def evals_vista():
-    """Lista los casos de evals disponibles y permite correrlos."""
+    """Lista los casos de evals (los tiene el bot) y permite correrlos."""
     _check_token()
     token = (request.args.get("token") or "").strip()
-    from pathlib import Path
-    import json as _json
-    golden_dir = Path(__file__).parent / "evals" / "golden"
-    casos = []
-    for p in sorted(golden_dir.glob("*.json")):
-        try:
-            with open(p, encoding="utf-8") as f:
-                data = _json.load(f)
-            casos.append({"file": p.name, "name": data.get("name"),
-                          "fase": data.get("fase"),
-                          "turnos": len(data.get("turnos") or [])})
-        except Exception as e:
-            casos.append({"file": p.name, "error": str(e)[:120]})
+    cuerpo, status = _qr_api("/evals/casos", metodo="GET")
+    casos = ((cuerpo or {}).get("casos") or []) if status == 200 else []
+    resultado = None
+    if status != 200:
+        resultado = {"resultados": [], "pasaron": 0, "total": 0,
+                     "log": f"El bot no respondió ({status})."}
     return render_template("petra_evals.html", casos=casos, token=token,
-                           resultado=None)
+                           resultado=resultado)
 
 
 @petra_panel_bp.post("/evals/run")
 def evals_run():
-    """Corre todos los evals contra el LLM real y devuelve resultado."""
+    """Corre los evals contra el LLM real (en el bot) y muestra el resultado."""
     _check_token()
     token = (request.form.get("token") or "").strip()
-    import io, contextlib
-    from app.evals.runner import GOLDEN_DIR, _correr_caso
-    paths = sorted(GOLDEN_DIR.glob("*.json"))
-    buffer = io.StringIO()
-    resultados = []
-    with contextlib.redirect_stdout(buffer):
-        for p in paths:
-            try:
-                ok, nombre, errs = _correr_caso(p)
-                resultados.append({"file": p.name, "name": nombre,
-                                   "ok": ok, "errors": errs})
-            except Exception as e:
-                resultados.append({"file": p.name, "name": p.stem,
-                                   "ok": False,
-                                   "errors": [f"excepcion: {type(e).__name__}: {str(e)[:200]}"]})
-    log_text = buffer.getvalue()
-    pasaron = sum(1 for r in resultados if r["ok"])
-    from pathlib import Path
-    import json as _json
-    casos = []
-    for p in sorted(GOLDEN_DIR.glob("*.json")):
-        try:
-            with open(p, encoding="utf-8") as f:
-                data = _json.load(f)
-            casos.append({"file": p.name, "name": data.get("name"),
-                          "fase": data.get("fase"),
-                          "turnos": len(data.get("turnos") or [])})
-        except Exception:
-            casos.append({"file": p.name})
-    return render_template("petra_evals.html", casos=casos, token=token,
-                           resultado={"resultados": resultados,
-                                      "pasaron": pasaron,
-                                      "total": len(resultados),
-                                      "log": log_text})
+    cuerpo, status = _qr_api("/evals/correr", timeout=600)
+    cuerpo = cuerpo or {}
+    if status != 200:
+        cuerpo = {"resultados": [], "pasaron": 0, "total": 0,
+                  "log": f"El bot no respondió ({status}): {cuerpo}"}
+    return render_template("petra_evals.html", casos=cuerpo.get("casos") or [],
+                           token=token,
+                           resultado={"resultados": cuerpo.get("resultados") or [],
+                                      "pasaron": cuerpo.get("pasaron", 0),
+                                      "total": cuerpo.get("total", 0),
+                                      "log": cuerpo.get("log") or ""})
 
 
 # =============================================================================
@@ -2080,8 +2050,8 @@ def flow_vista():
 
 @petra_panel_bp.get("/_admin/run-evals")
 def admin_run_evals():
-    """Corre los goldens end-to-end (app/evals_e2e) contra la DB prod,
-    usando teléfonos de prueba +99999* que se auto-limpian.
+    """Corre los goldens end-to-end (app/evals_e2e) en el bot, contra la DB
+    prod, con teléfonos de prueba +99999* que se auto-limpian.
 
     Query params:
       - name: nombre del golden a correr (opcional; si no, corre todos)
@@ -2090,46 +2060,15 @@ def admin_run_evals():
     """
     _check_token()
     import json as _json
-    import io, contextlib
-    from pathlib import Path
-    from app.evals_e2e import runner as _runner
-    name = (request.args.get("name") or "").strip()
-    guardar_baseline = request.args.get("baseline") == "1"
-    goldens = _runner._listar()
-    if name:
-        goldens = [p for p in goldens if p.name == name or p.stem == name]
-    if not goldens:
+    cuerpo, status = _qr_api("/evals-e2e/correr", {
+        "name": (request.args.get("name") or "").strip(),
+        "baseline": request.args.get("baseline") == "1"}, timeout=600)
+    if status == 404:
         return "No hay goldens coincidentes", 404
-    resultados = []
-    failed = 0
-    for p in goldens:
-        try:
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                ok, res = _runner.run_golden(p, verbose=True)
-            res["log"] = buf.getvalue()
-            resultados.append(res)
-            if not ok:
-                failed += 1
-        except Exception as e:
-            import traceback
-            resultados.append({"name": p.stem, "ok": False,
-                               "errores_total": 1,
-                               "exception": f"{type(e).__name__}: {e}",
-                               "traceback": traceback.format_exc()})
-            failed += 1
-    if guardar_baseline:
-        try:
-            with open(_runner.BASELINE_FILE, "w") as f:
-                _json.dump(resultados, f, indent=2, ensure_ascii=False, default=str)
-        except Exception:
-            pass
-    return (_json.dumps({
-        "total": len(goldens),
-        "ok": len(goldens) - failed,
-        "failed": failed,
-        "resultados": resultados,
-    }, indent=2, ensure_ascii=False, default=str), 200, {"Content-Type": "application/json"})
+    if status != 200:
+        return f"❌ El bot no respondió ({status}): {cuerpo}", 502
+    return (_json.dumps(cuerpo, indent=2, ensure_ascii=False, default=str), 200,
+            {"Content-Type": "application/json"})
 
 
 @petra_panel_bp.get("/_admin/briefing-valentina")
