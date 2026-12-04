@@ -417,6 +417,8 @@ _TOOLS = [
                 "admin_incluida": {"type": "boolean"},
                 "propietario_telefono": {"type": "string",
                                          "description": "Celular del propietario (la DB lo normaliza a 57...)."},
+                "anunciante": {"type": "string", "enum": ["propietario", "inmobiliaria"],
+                               "description": "Quién lo anuncia. Default propietario."},
                 "forzar": {"type": "boolean", "description": "Crear aunque exista uno igual."},
             },
             "required": ["codigo", "operacion"],
@@ -453,7 +455,8 @@ _TOOLS = [
         "description": (
             "Edita un inmueble. Campos: tipo, nro, operacion, habitaciones, "
             "banos, m2, precio, admin_valor, admin_incluida, "
-            "propietario_telefono (uno solo), activo (false = despublicado). "
+            "propietario_telefono (uno solo), activo (false = despublicado), "
+            "anunciante ('propietario' | 'inmobiliaria'). "
             "Para cambiarlo de conjunto usar mover_inmueble."
         ),
         "inputSchema": {
@@ -466,6 +469,7 @@ _TOOLS = [
                         "tipo": {"type": "string", "enum": sorted(_TIPOS_INMUEBLE)},
                         "nro": {"type": "string"},
                         "operacion": {"type": "string", "enum": ["arriendo", "venta"]},
+                        "anunciante": {"type": "string", "enum": ["propietario", "inmobiliaria"]},
                         "habitaciones": {"type": "integer"},
                         "banos": {"type": "integer"},
                         "m2": {"type": "integer"},
@@ -1562,8 +1566,11 @@ def _t_crear_inmueble(args):
     tipo = (args.get("tipo") or "apartamento").strip().lower()
     nro = (args.get("nro") or "").strip() or "(sin especificar)"
     tel = (args.get("propietario_telefono") or "").strip() or None
+    anunciante = (args.get("anunciante") or "propietario").strip().lower()
     if not cod:
         return {"error": "falta codigo"}
+    if anunciante not in _ANUNCIANTES:
+        return {"error": f"anunciante_invalido:{anunciante}", "validos": list(_ANUNCIANTES)}
     if operacion not in ("arriendo", "venta"):
         return {"error": "operacion_invalida", "validos": ["arriendo", "venta"]}
     if tipo not in _TIPOS_INMUEBLE:
@@ -1598,18 +1605,18 @@ def _t_crear_inmueble(args):
             "INSERT INTO inmuebles_visitante "
             "(conjunto_id, tipo, nro, operacion, habitaciones, banos, m2, "
             " precio, admin_valor, admin_incluida, propietario_telefono, "
-            " fuente, activo) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE) "
+            " fuente, activo, es_inmobiliaria) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE, %s) "
             "RETURNING id, propietario_telefono",
             (cid, tipo, nro, operacion, hab, banos, m2, precio,
-             admin_valor, admin_incluida, tel)).fetchone()
+             admin_valor, admin_incluida, tel, anunciante == "inmobiliaria")).fetchone()
         conn.commit()
     log.info("[mcp] crear_inmueble id=%s conjunto=%s op=%s tipo=%s",
              nuevo[0], cod, operacion, tipo)
     return {"ok": True, "inmueble_id": nuevo[0],
             "codigo_inmueble": _codigo_inmueble(nuevo[0]), "codigo": cod,
             "operacion": operacion, "tipo": tipo, "nro": nro, "precio": precio,
-            "propietario_telefono": nuevo[1]}
+            "propietario_telefono": nuevo[1], "anunciante": anunciante}
 
 
 def _t_listar_inmuebles(args):
@@ -1624,24 +1631,35 @@ def _t_listar_inmuebles(args):
             return {"error": f"conjunto_no_encontrado:{cod}"}
         rows = conn.execute(
             "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
-            "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en "
+            "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en, "
+            "       es_inmobiliaria "
             "  FROM inmuebles_visitante WHERE conjunto_id = %s "
             + ("" if args.get("incluir_inactivos") else "AND activo ")
             + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
             "precio", "admin_valor", "admin_incluida", "propietario_telefono",
-            "activo", "creado_en")
+            "activo", "creado_en", "es_inmobiliaria")
     out = []
     for r in rows:
         d = dict(zip(cols, r))
+        d["anunciante"] = _anunciante(d.pop("es_inmobiliaria"))
         d["creado_en"] = d["creado_en"].isoformat() if d["creado_en"] else ""
         d["codigo_inmueble"] = _codigo_inmueble(d["id"])
         out.append(d)
     return {"codigo": cod, "total": len(out), "inmuebles": out}
 
 
+# Quién anuncia el inmueble. Se guarda en inmuebles_visitante.es_inmobiliaria
+# (el mismo flag que usa el panel).
+_ANUNCIANTES = ("propietario", "inmobiliaria")
+
+
+def _anunciante(es_inmobiliaria):
+    return "inmobiliaria" if es_inmobiliaria else "propietario"
+
+
 _CAMPOS_INMUEBLE = {
-    "tipo": "txt", "nro": "txt", "operacion": "txt", "habitaciones": "int",
+    "anunciante": "anunciante", "tipo": "txt", "nro": "txt", "operacion": "txt", "habitaciones": "int",
     "banos": "int", "m2": "int", "precio": "int", "admin_valor": "int",
     "admin_incluida": "bool", "propietario_telefono": "txt", "activo": "bool",
 }
@@ -1671,7 +1689,7 @@ def _t_ficha_inmueble(args):
             "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, "
             "       i.habitaciones, i.banos, i.m2, i.precio, i.admin_valor, "
             "       i.admin_incluida, i.propietario_telefono, i.activo, "
-            "       i.fuente, i.creado_en "
+            "       i.fuente, i.creado_en, i.es_inmobiliaria "
             "  FROM inmuebles_visitante i "
             "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
             " WHERE i.id = %s", (iid,))
@@ -1684,6 +1702,7 @@ def _t_ficha_inmueble(args):
     d["conjunto_codigo"] = d.pop("codigo")
     d["conjunto_nombre"] = d.pop("nombre")
     d["creado_en"] = d["creado_en"].isoformat() if d["creado_en"] else ""
+    d["anunciante"] = _anunciante(d.pop("es_inmobiliaria"))
     d["media"] = [{"id": m[0], "tipo": m[1], "url": m[2],
                    "created_at": m[3].isoformat() if m[3] else ""} for m in media]
     return d
@@ -1702,6 +1721,13 @@ def _t_actualizar_inmueble(args):
             return {"error": f"tipo_invalido:{v}", "validos": sorted(_TIPOS_INMUEBLE)}
         if k == "operacion" and v not in ("arriendo", "venta"):
             return {"error": "operacion_invalida", "validos": ["arriendo", "venta"]}
+        if clase == "anunciante":
+            v = str(v or "").strip().lower()
+            if v not in _ANUNCIANTES:
+                return {"error": f"anunciante_invalido:{v}", "validos": list(_ANUNCIANTES)}
+            set_parts.append("es_inmobiliaria = %s")
+            params.append(v == "inmobiliaria")
+            continue
         if clase == "int":
             try:
                 v = _int_o_none(v, k)
