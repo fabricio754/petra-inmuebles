@@ -72,3 +72,30 @@ def test_permisos_por_servicio():
             assert _permite(c, "petra_social", "SELECT 1 FROM social.soy_petra_social_tokens LIMIT 1")
             for rol in ("petra_prop", "petra_panel"):
                 assert not _permite(c, rol, "SELECT 1 FROM social.soy_petra_social_tokens LIMIT 1")
+
+
+@pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="requiere Postgres")
+def test_permisos_ignora_tablas_ajenas():
+    """Una tabla que petra_social creó con su usuario (ej. social.petra_clics)
+    no rompe petra_permisos() cuando la corre un usuario que no es su dueño."""
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        if not c.execute("SELECT to_regprocedure('public.petra_permisos()')").fetchone()[0]:
+            pytest.skip("migración 011 no aplicada")
+        if c.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").fetchone()[0]:
+            # Rol sin superusuario que hereda del dueño, como el usuario de Render.
+            c.execute("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = "
+                      "'petra_test_dueno') THEN CREATE ROLE petra_test_dueno; END IF; END $$")
+            c.execute("DO $$ BEGIN EXECUTE format('GRANT %I TO petra_test_dueno', current_user); END $$")
+            corre = "petra_test_dueno"
+        else:
+            corre = None
+        c.execute("DROP TABLE IF EXISTS social.zz_tabla_ajena")
+        c.execute("CREATE TABLE social.zz_tabla_ajena (id SERIAL PRIMARY KEY)")
+        c.execute("ALTER TABLE social.zz_tabla_ajena OWNER TO petra_social")
+        try:
+            with c.transaction():
+                if corre:  # simula al dueño de la DB sin superusuario
+                    c.execute(f"SET LOCAL ROLE {corre}")
+                c.execute("SELECT public.petra_permisos()")
+        finally:
+            c.execute("DROP TABLE IF EXISTS social.zz_tabla_ajena")
