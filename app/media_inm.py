@@ -98,26 +98,36 @@ def _headers_api():
 
 def subir(contenido, ruta):
     """Sube `contenido` a petra-inm en `ruta`. Devuelve la URL pública o None."""
+    url, _ = subir_detalle(contenido, ruta)
+    return url
+
+
+def subir_detalle(contenido, ruta):
+    """Como subir(), pero devuelve (url, None) o (None, motivo legible)."""
     if not ruta_valida(ruta):
         log.error("[inm-media] ruta inválida: %s", ruta)
-        return None
+        return None, "ruta_invalida"
     if not _token():
         log.error("[inm-media] falta INM_MEDIA_TOKEN / GITHUB_MEDIA_TOKEN")
-        return None
+        return None, "falta_token_github"
     try:
         r = requests.put(
             f"https://api.github.com/repos/{repo()}/contents/{ruta}",
-            headers=_headers_api(), timeout=60,
+            headers=_headers_api(), timeout=120,
             json={"message": f"upload media: {ruta.rsplit('/', 1)[-1]}",
                   "content": base64.b64encode(contenido).decode("ascii"),
                   "branch": rama()})
     except Exception as e:
         log.exception("[inm-media] PUT falló: %s", e)
-        return None
+        return None, f"github_sin_respuesta:{type(e).__name__}"
     if r.status_code not in (200, 201):
         log.error("[inm-media] PUT status=%s body=%s", r.status_code, r.text[:300])
-        return None
-    return url_publica(ruta)
+        try:
+            msg = (r.json().get("message") or "")[:150]
+        except Exception:
+            msg = r.text[:150]
+        return None, f"github_{r.status_code}:{msg}"
+    return url_publica(ruta), None
 
 
 def borrar(url):

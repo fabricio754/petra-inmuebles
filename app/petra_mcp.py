@@ -193,7 +193,11 @@ _TOOLS = [
             "asociado a un conjunto (y opcionalmente a un inmueble). Útil "
             "cuando Del Mar/Valentina adjunta una imagen en el chat: pasá la "
             "URL de la imagen y el código del conjunto. Los archivos quedan "
-            "en nuestro repo de media con una URL pública."
+            "en nuestro repo de media con una URL pública. Hasta 200 MB. Los "
+            "videos de más de 20 MB se parten en trozos SIN perder calidad "
+            "(cada parte queda como media aparte con '(parte i/n)' en la "
+            "nota), en segundo plano: la respuesta trae trabajo_id y las URLs "
+            "se consultan con estado_media."
         ),
         "inputSchema": {
             "type": "object",
@@ -218,6 +222,19 @@ _TOOLS = [
                 "nota": {"type": "string", "description": "Descripción corta."},
             },
             "required": ["codigo_conjunto", "url"],
+        },
+    },
+    {
+        "name": "estado_media",
+        "description": (
+            "Estado de un agregar_media que quedó en segundo plano (video "
+            "grande). Devuelve procesando | ok (con las URLs de cada parte) | "
+            "error (con el motivo)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"trabajo_id": {"type": "integer"}},
+            "required": ["trabajo_id"],
         },
     },
     {
@@ -1146,9 +1163,10 @@ def _inferir_extension(mime, source_url):
 
 
 def _t_agregar_media(args):
-    import requests as _rq
-    import uuid as _uuid
-    from app import media_inm
+    import os as _os
+    import shutil as _shutil
+    import threading as _threading
+    from app import media_video as mv
 
     cod_conj = (args.get("codigo_conjunto") or "").strip()
     url = (args.get("url") or "").strip()
@@ -1182,46 +1200,138 @@ def _t_agregar_media(args):
             except Exception:
                 pass
 
-    # 2) Descargar.
+    # 2) Descargar a disco (no a memoria: un video grande tumbaba el bot).
+    carpeta = mv.carpeta_temporal()
+    original = _os.path.join(carpeta, "original")
     try:
-        r = _rq.get(url, timeout=30)
-    except Exception as e:
-        return {"error": f"download_error:{type(e).__name__}"}
-    if not r.ok:
-        return {"error": f"download_http_{r.status_code}"}
-    content = r.content
-    mime = (r.headers.get("Content-Type") or "").split(";")[0].strip()
+        tam, mime = mv.descargar(url, original)
+    except mv.ErrorMedia as e:
+        _shutil.rmtree(carpeta, ignore_errors=True)
+        return {"error": str(e)}
     ext = _inferir_extension(mime, url)
+    datos = {"conjunto_id": conjunto_id, "inmueble_id": inmueble_id,
+             "cod_conj": cod_conj, "cod_inm": cod_inm or None, "tipo": tipo,
+             "nota": nota, "url": url, "mime": mime, "ext": ext}
 
-    # 3) Nombre único y carpeta por conjunto.
-    uid = _uuid.uuid4().hex
-    filename = f"{uid}.{ext}"
-    raw_url = media_inm.subir(content, f"conjuntos/{cod_conj}/{filename}")
-    if not raw_url:
-        return {"error": "upload_github_fallo"}
+    # 3a) Archivo normal: se sube ya.
+    if tam <= mv.PARTE_MAX:
+        try:
+            return _media_subir_y_registrar(datos, [original])
+        finally:
+            _shutil.rmtree(carpeta, ignore_errors=True)
+    if not mv.es_video(mime, ext):
+        _shutil.rmtree(carpeta, ignore_errors=True)
+        return {"error": f"archivo_muy_grande:{tam // mv.MB}MB (solo los videos pueden "
+                         f"pasar de {mv.PARTE_MAX // mv.MB}MB)"}
 
-    # 4) Guardar en DB.
+    # 3b) Video grande: partir sin recomprimir, en segundo plano.
     with _db._conexion_directa(timeout=10) as conn:
-        cur = conn.execute(
-            "INSERT INTO qr.petra_conjunto_media "
-            "  (conjunto_id, inmueble_id, tipo, url, mime, tamano_bytes, "
-            "   nota, source_url, subido_por) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
-            (conjunto_id, inmueble_id, tipo, raw_url, mime, len(content),
-             nota or None, url[:1024], "delmar_via_mcp")
-        )
-        media_id = cur.fetchone()[0]
+        trabajo_id = conn.execute(
+            "INSERT INTO qr.media_trabajos (codigo_conjunto, source_url) "
+            "VALUES (%s, %s) RETURNING id", (cod_conj, url[:1024])).fetchone()[0]
+        conn.commit()
+    _threading.Thread(target=_media_trabajo, args=(trabajo_id, datos, carpeta, original),
+                      name=f"media-{trabajo_id}", daemon=True).start()
+    log.info("[mcp] agregar_media trabajo=%s conjunto=%s %sMB", trabajo_id, cod_conj,
+             tam // mv.MB)
+    return {"ok": True, "en_proceso": True, "trabajo_id": trabajo_id,
+            "tamano_bytes": tam,
+            "mensaje": "Video grande: se está partiendo en trozos (sin perder "
+                       "calidad). Consultá estado_media con este trabajo_id en "
+                       "1-2 minutos para ver las URLs de cada parte."}
+
+
+def _media_subir_y_registrar(datos, archivos):
+    """Sube cada archivo a petra-inm y lo registra en qr.petra_conjunto_media.
+    Varias partes → nota con '(parte i/n)'."""
+    import uuid as _uuid
+    from app import media_inm
+
+    n = len(archivos)
+    ext = archivos[0].rsplit(".", 1)[-1] if n > 1 else datos["ext"]
+    mime = datos["mime"]
+    guardados = []
+    for i, path in enumerate(archivos, 1):
+        with open(path, "rb") as f:
+            contenido = f.read()
+        ruta = f"conjuntos/{datos['cod_conj']}/{_uuid.uuid4().hex}.{ext}"
+        url_pub, motivo = media_inm.subir_detalle(contenido, ruta)
+        if not url_pub:
+            out = {"error": f"upload_github_fallo:{motivo}"}
+            if guardados:
+                out["guardadas_antes_del_error"] = guardados
+            return out
+        nota = datos["nota"]
+        if n > 1:
+            nota = f"{nota} (parte {i}/{n})".strip()
+        with _db._conexion_directa(timeout=10) as conn:
+            media_id = conn.execute(
+                "INSERT INTO qr.petra_conjunto_media "
+                "  (conjunto_id, inmueble_id, tipo, url, mime, tamano_bytes, "
+                "   nota, source_url, subido_por) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                (datos["conjunto_id"], datos["inmueble_id"], datos["tipo"], url_pub,
+                 mime, len(contenido), nota or None, datos["url"][:1024],
+                 "delmar_via_mcp")).fetchone()[0]
+            conn.commit()
+        guardados.append({"id": media_id, "url": url_pub, "tamano_bytes": len(contenido)})
+    out = {"ok": True, "tipo": datos["tipo"], "codigo_conjunto": datos["cod_conj"],
+           "codigo_inmueble": datos["cod_inm"], "mime": mime}
+    if n == 1:
+        # Misma forma de respuesta que antes para archivos normales.
+        out.update({"id": guardados[0]["id"], "url_guardada": guardados[0]["url"],
+                    "tamano_bytes": guardados[0]["tamano_bytes"]})
+    else:
+        out.update({"partes": n, "media": guardados,
+                    "urls": [g["url"] for g in guardados]})
+    return out
+
+
+def _media_trabajo(trabajo_id, datos, carpeta, original):
+    import shutil as _shutil
+    from app import media_video as mv
+    try:
+        archivos = mv.preparar(original, datos["mime"], datos["ext"], carpeta)
+        res = _media_subir_y_registrar(datos, archivos)
+        estado, error = ("ok", None) if res.get("ok") else ("error", res.get("error"))
+    except mv.ErrorMedia as e:
+        res, estado, error = None, "error", str(e)
+    except Exception as e:
+        log.exception("[mcp] media trabajo=%s falló", trabajo_id)
+        res, estado, error = None, "error", f"error_interno:{type(e).__name__}"
+    finally:
+        _shutil.rmtree(carpeta, ignore_errors=True)
+    log.info("[mcp] media trabajo=%s %s %s", trabajo_id, estado, error or "")
+    with _db._conexion_directa(timeout=10) as conn:
+        conn.execute(
+            "UPDATE qr.media_trabajos SET estado = %s, resultado = %s::jsonb, "
+            "       error = %s, updated_at = NOW() WHERE id = %s",
+            (estado, json.dumps(res) if res else None, error, trabajo_id))
         conn.commit()
 
-    return {
-        "ok": True, "id": media_id,
-        "url_guardada": raw_url,
-        "tipo": tipo,
-        "codigo_conjunto": cod_conj,
-        "codigo_inmueble": cod_inm or None,
-        "tamano_bytes": len(content),
-        "mime": mime,
-    }
+
+def _t_estado_media(args):
+    try:
+        tid = int(args.get("trabajo_id"))
+    except (TypeError, ValueError):
+        return {"error": "falta trabajo_id"}
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute(
+            "SELECT estado, codigo_conjunto, resultado, error, created_at, "
+            "       updated_at < NOW() - INTERVAL '30 minutes' "
+            "  FROM qr.media_trabajos WHERE id = %s", (tid,)).fetchone()
+    if not row:
+        return {"error": f"trabajo_no_encontrado:{tid}"}
+    estado, cod, res, error, creado, viejo = row
+    if estado == "procesando" and viejo:
+        estado, error = "error", "interrumpido (el servidor se reinició); volvé a intentar"
+    out = {"trabajo_id": tid, "estado": estado, "codigo_conjunto": cod,
+           "creado": creado.isoformat() if creado else ""}
+    if res:
+        out["resultado"] = res
+    if error:
+        out["error"] = error
+    return out
 
 
 def _t_listar_media_conjunto(args):
@@ -2146,6 +2256,7 @@ _TOOL_FNS = {
     "ficha_conjunto": _t_ficha_conjunto,
     "agregar_media": _t_agregar_media,
     "listar_media_conjunto": _t_listar_media_conjunto,
+    "estado_media": _t_estado_media,
     "actualizar_media_tipo": _t_actualizar_media_tipo,
     "cambiar_telefono_agente": _t_cambiar_telefono_agente,
     "eliminar_agente": _t_eliminar_agente,
