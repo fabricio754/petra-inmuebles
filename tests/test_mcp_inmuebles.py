@@ -110,3 +110,30 @@ def test_get_devuelve_405_y_bearer_sin_importar_mayusculas(cliente):
                      headers={"Authorization": "bearer llave-test"})
     assert r.status_code == 200 and r.get_json()["result"]["serverInfo"]["name"] == "petra-mcp"
     assert cliente.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
+
+
+def test_anunciante_propietario_o_inmobiliaria(cliente):
+    r = _llamar(cliente, "crear_inmueble", {"codigo": "TESTMCP", "operacion": "venta",
+                                            "nro": "A-1", "anunciante": "inmobiliaria"})
+    assert r["anunciante"] == "inmobiliaria"
+    p = _llamar(cliente, "crear_inmueble", {"codigo": "TESTMCP", "operacion": "venta", "nro": "A-2"})
+    assert p["anunciante"] == "propietario"
+    assert _llamar(cliente, "crear_inmueble", {"codigo": "TESTMCP", "operacion": "venta",
+                                               "nro": "A-3", "anunciante": "vecino"})["error"] \
+        == "anunciante_invalido:vecino"
+
+    def anunciantes():
+        return {i["nro"]: i["anunciante"] for i in
+                _llamar(cliente, "listar_inmuebles", {"codigo": "TESTMCP"})["inmuebles"]}
+    assert anunciantes() == {"A-1": "inmobiliaria", "A-2": "propietario"}
+
+    up = _llamar(cliente, "actualizar_inmueble", {"codigo_inmueble": p["codigo_inmueble"],
+                                                   "campos": {"anunciante": "Inmobiliaria"}})
+    assert up["ok"]
+    assert anunciantes()["A-2"] == "inmobiliaria"
+    assert _llamar(cliente, "actualizar_inmueble", {"codigo_inmueble": p["codigo_inmueble"],
+                                                    "campos": {"anunciante": "x"}})["error"] \
+        == "anunciante_invalido:x"
+    with psycopg.connect(os.environ["DATABASE_URL"]) as c:
+        assert c.execute("SELECT es_inmobiliaria FROM inmuebles_visitante WHERE id = %s",
+                         (p["inmueble_id"],)).fetchone()[0] is True
