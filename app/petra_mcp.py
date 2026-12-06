@@ -327,6 +327,9 @@ _TOOLS = [
             "envio_qr_instalado (foto o video del QR ya instalado), "
             "envio_zonas_comunes (foto o video de zonas comunes), "
             "envio_frente_conjunto (foto o video del frente del conjunto). "
+            "Chips del panel Control de códigos QR (true marca con la fecha "
+            "de hoy, false lo borra): inventario_recibido, material_recibido, "
+            "qr_instalado (Conectado). "
             "Viejos, no usar en registros nuevos: envio_videos_conjunto, "
             "envio_inventario_inmueble."
         ),
@@ -349,6 +352,9 @@ _TOOLS = [
                         "envio_frente_conjunto": {"type": "boolean"},
                         "envio_videos_conjunto": {"type": "boolean"},
                         "envio_inventario_inmueble": {"type": "boolean"},
+                        "inventario_recibido": {"type": "boolean"},
+                        "material_recibido": {"type": "boolean"},
+                        "qr_instalado": {"type": "boolean"},
                         "notas": {"type": "string"},
                     },
                 },
@@ -662,6 +668,23 @@ _TOOLS = [
         },
     },
     {
+        "name": "eliminar_conjunto",
+        "description": (
+            "Borra DEFINITIVAMENTE un código de conjunto vacío o de prueba. "
+            "Solo si no tiene nada: ni inmuebles, ni interesados, ni media, "
+            "ni agentes, ni incentivos, ni bienvenidas; si tiene algo, "
+            "responde no_esta_vacio con el conteo y no borra. Pide confirm=true."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "codigo": {"type": "string", "description": "Código del conjunto."},
+                "confirm": {"type": "boolean"},
+            },
+            "required": ["codigo", "confirm"],
+        },
+    },
+    {
         "name": "mover_inmueble",
         "description": (
             "Pasa un inmueble a otro conjunto conservando todos sus datos. Su "
@@ -694,7 +717,19 @@ _CAMPOS_CONJUNTO = {
     "fecha_activacion", "envio_fotos_inventario",
     "envio_videos_conjunto", "envio_inventario_inmueble",
     "envio_qr_instalado", "envio_zonas_comunes", "envio_frente_conjunto",
-    "notas",
+    "notas", "inventario_recibido", "material_recibido", "qr_instalado",
+}
+
+# Chips del panel (Control de códigos QR): booleano en el MCP, fecha en la DB.
+# Igual que el panel (/interno/v1/conjuntos/<id>/qr-paso): marcar conserva la
+# fecha si ya estaba marcado; desmarcar la borra.
+_CHIPS_CONJUNTO = {
+    "inventario_recibido": "inventario_recibido_at = CASE WHEN %s "
+                           "THEN COALESCE(inventario_recibido_at, NOW()) END",
+    "material_recibido": "material_recibido_at = CASE WHEN %s "
+                         "THEN COALESCE(material_recibido_at, NOW()) END",
+    "qr_instalado": "qr_instalado = %s, qr_instalado_en = CASE WHEN %s "
+                    "THEN COALESCE(CASE WHEN qr_instalado THEN qr_instalado_en END, NOW()) END",
 }
 
 _ESTADOS_VALIDOS = {
@@ -1600,6 +1635,12 @@ def _t_actualizar_conjunto(args):
         if k not in _CAMPOS_CONJUNTO:
             return {"error": f"campo_invalido:{k}",
                     "validos": sorted(_CAMPOS_CONJUNTO)}
+        if k in _CHIPS_CONJUNTO:
+            if not isinstance(v, bool):
+                return {"error": f"{k}_debe_ser_true_o_false"}
+            set_parts.append(_CHIPS_CONJUNTO[k])
+            params.extend([v] * _CHIPS_CONJUNTO[k].count("%s"))
+            continue
         set_parts.append(f"{k} = %s")
         params.append(v)
     with _db._conexion_directa(timeout=10) as conn:
@@ -1613,7 +1654,60 @@ def _t_actualizar_conjunto(args):
             f"UPDATE conjuntos_visitante SET {', '.join(set_parts)} "
             f"WHERE id = %s", tuple(params))
         conn.commit()
+    if _CHIPS_CONJUNTO.keys() & campos.keys():
+        _conjunto_cache_bust()
     return {"ok": True, "codigo": cod, "actualizado": campos}
+
+
+def _conjunto_cache_bust():
+    try:
+        from app.petra_visitante.router import _conjunto_cache_bust as bust
+        bust()
+    except Exception:
+        pass
+
+
+# Tablas que cuelgan de un conjunto. Varias borran en cascada (inmuebles,
+# interesados, media, agentes): por eso solo se elimina un conjunto vacío.
+_DEPENDENCIAS_CONJUNTO = (
+    ("inmuebles", "inmuebles_visitante"),
+    ("interesados", "qr.visitante_contactos"),
+    ("interesados_qr", "qr.petra_interesados_qr"),
+    ("media", "qr.petra_conjunto_media"),
+    ("agentes", "qr.petra_agente_conjuntos"),
+    ("incentivos", "qr.agente_incentivos"),
+    ("bienvenidas", "petra_bienvenidas_enviadas"),
+)
+
+
+def _t_eliminar_conjunto(args):
+    cod = (args.get("codigo") or "").strip()
+    if not cod:
+        return {"error": "falta codigo"}
+    if args.get("confirm") is not True:
+        return {"error": "falta confirm=true (el borrado es definitivo)"}
+    with _db._conexion_directa(timeout=10) as conn:
+        row = conn.execute(
+            "SELECT id, nombre FROM conjuntos_visitante WHERE codigo = %s FOR UPDATE",
+            (cod,)).fetchone()
+        if not row:
+            return {"error": f"conjunto_no_encontrado:{cod}"}
+        cid, nombre = row
+        conteo = {}
+        for nombre_dep, tabla in _DEPENDENCIAS_CONJUNTO:
+            if conn.execute("SELECT to_regclass(%s)", (tabla,)).fetchone()[0] is None:
+                continue
+            n = conn.execute(f"SELECT count(*) FROM {tabla} WHERE conjunto_id = %s",
+                             (cid,)).fetchone()[0]
+            if n:
+                conteo[nombre_dep] = n
+        if conteo:
+            return {"error": "no_esta_vacio", "codigo": cod, "nombre": nombre, **conteo}
+        conn.execute("DELETE FROM conjuntos_visitante WHERE id = %s", (cid,))
+        conn.commit()
+    _conjunto_cache_bust()
+    log.info("[mcp] eliminar_conjunto codigo=%s id=%s", cod, cid)
+    return {"ok": True, "codigo": cod, "nombre": nombre, "borrado": True}
 
 
 def _t_ficha_conjunto(args):
@@ -1625,7 +1719,9 @@ def _t_ficha_conjunto(args):
             "SELECT id, codigo, nombre, ciudad, barrio, direccion, "
             "       ubicacion_maps, fecha_activacion, envio_fotos_inventario, "
             "       envio_videos_conjunto, envio_inventario_inmueble, notas, "
-            "       envio_qr_instalado, envio_zonas_comunes, envio_frente_conjunto "
+            "       envio_qr_instalado, envio_zonas_comunes, envio_frente_conjunto, "
+            "       inventario_recibido_at, material_recibido_at, qr_instalado, "
+            "       qr_instalado_en "
             "  FROM conjuntos_visitante WHERE codigo = %s", (cod,)
         ).fetchone()
         if not row:
@@ -1650,6 +1746,12 @@ def _t_ficha_conjunto(args):
         "envio_qr_instalado": bool(row[12]),
         "envio_zonas_comunes": bool(row[13]),
         "envio_frente_conjunto": bool(row[14]),
+        "inventario_recibido": bool(row[15]),
+        "inventario_recibido_at": row[15].isoformat() if row[15] else "",
+        "material_recibido": bool(row[16]),
+        "material_recibido_at": row[16].isoformat() if row[16] else "",
+        "qr_instalado": bool(row[17]),
+        "qr_instalado_en": row[18].isoformat() if row[18] else "",
         "agentes": [
             {"telefono": a[0], "nombre": a[1],
              "fecha_envio_qr": a[2].isoformat() if a[2] else ""}
@@ -2274,6 +2376,7 @@ _TOOL_FNS = {
     "borrar_media": _t_borrar_media,
     "mover_media": _t_mover_media,
     "borrar_inmueble": _t_borrar_inmueble,
+    "eliminar_conjunto": _t_eliminar_conjunto,
     "mover_inmueble": _t_mover_inmueble,
 }
 
