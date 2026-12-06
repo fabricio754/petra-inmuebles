@@ -90,6 +90,11 @@ jobs:
       - name: Aplicar migraciones versionadas (app/migraciones/)
         run: python -m app.migraciones
 
+      - name: Datos de ejemplo solo para CI (conjuntos 1001 / 2530)
+        run: |
+          PGPASSWORD=petra psql -h localhost -U petra -d petra_test \
+            -f app/evals_e2e/seed_ci.sql -v ON_ERROR_STOP=1
+
       - name: Verificar que podemos importar la app
         run: python -c "from app.petra_agents import flow_onboarding_agente; print('import OK')"
 
