@@ -106,7 +106,19 @@ _TOOLS = [
     },
     {
         "name": "listar_conjuntos",
-        "description": "Lista conjuntos con su código, nombre y ciudad.",
+        "description": (
+            "Lista conjuntos con su código, nombre, ciudad y si están "
+            "marcados «Listo para INM» en el panel (listo_inm)."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "listar_listos_inm",
+        "description": (
+            "Conjuntos e inmuebles que Fabricio marcó «Listo para INM» en el "
+            "panel (material y datos completos), con la fecha en que se "
+            "marcaron. Es la entrada del sistema de Petra Inmobiliaria."
+        ),
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -1003,15 +1015,52 @@ def _t_crear_agente(args):
 def _t_listar_conjuntos(args):
     with _db._conexion_directa(timeout=10) as conn:
         rows = conn.execute(
-            "SELECT codigo, nombre, ciudad "
-            "  FROM conjuntos_visitante "
-            " ORDER BY nombre ASC LIMIT 500"
+            "SELECT c.codigo, c.nombre, c.ciudad, COALESCE(l.listo, FALSE) "
+            "  FROM conjuntos_visitante c "
+            "  LEFT JOIN panel.inm_listos l "
+            "         ON l.tipo = 'conjunto' AND l.ref_id = c.id "
+            " ORDER BY c.nombre ASC LIMIT 500"
         ).fetchall()
     return {
         "count": len(rows),
         "conjuntos": [
-            {"codigo": r[0], "nombre": r[1], "ciudad": r[2] or ""}
+            {"codigo": r[0], "nombre": r[1], "ciudad": r[2] or "",
+             "listo_inm": bool(r[3])}
             for r in rows
+        ],
+    }
+
+
+def _t_listar_listos_inm(args):
+    with _db._conexion_directa(timeout=10) as conn:
+        conj = conn.execute(
+            "SELECT c.codigo, c.nombre, c.ciudad, l.marcado_at "
+            "  FROM panel.inm_listos l "
+            "  JOIN conjuntos_visitante c ON c.id = l.ref_id "
+            " WHERE l.tipo = 'conjunto' AND l.listo "
+            " ORDER BY l.marcado_at"
+        ).fetchall()
+        inm = conn.execute(
+            "SELECT i.id, c.codigo, i.tipo, i.nro, i.operacion, i.activo, "
+            "       l.marcado_at "
+            "  FROM panel.inm_listos l "
+            "  JOIN inmuebles_visitante i ON i.id = l.ref_id "
+            "  LEFT JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
+            " WHERE l.tipo = 'inmueble' AND l.listo "
+            " ORDER BY l.marcado_at"
+        ).fetchall()
+    return {
+        "conjuntos": [
+            {"codigo": r[0], "nombre": r[1], "ciudad": r[2] or "",
+             "marcado_at": r[3].isoformat() if r[3] else ""}
+            for r in conj
+        ],
+        "inmuebles": [
+            {"codigo_inmueble": _codigo_inmueble(r[0]), "conjunto": r[1] or "",
+             "tipo": r[2] or "", "nro": r[3] or "", "operacion": r[4] or "",
+             "activo": bool(r[5]),
+             "marcado_at": r[6].isoformat() if r[6] else ""}
+            for r in inm
         ],
     }
 
@@ -1850,7 +1899,7 @@ def _t_listar_inmuebles(args):
             + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
             "precio", "admin_valor", "admin_incluida", "propietario_telefono",
-            "activo", "creado_en", "es_inmobiliaria")
+            "activo", "creado_en", "es_inmobiliaria", "listo_inm")
     out = []
     for r in rows:
         d = dict(zip(cols, r))
@@ -2350,6 +2399,7 @@ _TOOL_FNS = {
     "cambiar_estado_agente": _t_cambiar_estado_agente,
     "crear_agente": _t_crear_agente,
     "listar_conjuntos": _t_listar_conjuntos,
+    "listar_listos_inm": _t_listar_listos_inm,
     "asignar_codigo": _t_asignar_codigo,
     "ajustar_fecha_envio_codigo": _t_ajustar_fecha_envio_codigo,
     "quitar_codigo": _t_quitar_codigo,

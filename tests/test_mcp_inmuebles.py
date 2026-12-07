@@ -137,3 +137,28 @@ def test_anunciante_propietario_o_inmobiliaria(cliente):
     with psycopg.connect(os.environ["DATABASE_URL"]) as c:
         assert c.execute("SELECT es_inmobiliaria FROM inmuebles_visitante WHERE id = %s",
                          (p["inmueble_id"],)).fetchone()[0] is True
+
+
+def test_listo_para_inm(cliente):
+    """El panel marca «Listo para INM» en panel.inm_listos; el MCP lo lee."""
+    r = _llamar(cliente, "crear_inmueble", {
+        "codigo": "TESTMCP", "operacion": "venta", "nro": "T9-101"})
+    iid = r["inmueble_id"]
+    url = os.environ["DATABASE_URL"]
+    with psycopg.connect(url, autocommit=True) as c:
+        cid = c.execute("SELECT id FROM conjuntos_visitante WHERE codigo='TESTMCP'").fetchone()[0]
+        c.execute("INSERT INTO panel.inm_listos (tipo, ref_id) VALUES "
+                  "('conjunto', %s), ('inmueble', %s)", (cid, iid))
+    try:
+        listos = _llamar(cliente, "listar_listos_inm", {})
+        assert any(x["codigo"] == "TESTMCP" for x in listos["conjuntos"])
+        assert any(x["codigo_inmueble"] == f"P{iid:04d}" for x in listos["inmuebles"])
+        conj = _llamar(cliente, "listar_conjuntos", {})
+        assert [x["listo_inm"] for x in conj["conjuntos"] if x["codigo"] == "TESTMCP"] == [True]
+        inm = _llamar(cliente, "listar_inmuebles", {"codigo": "TESTMCP"})
+        assert inm["inmuebles"][0]["listo_inm"] is True
+    finally:
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute("DELETE FROM panel.inm_listos WHERE (tipo, ref_id) IN "
+                      "(('conjunto', %s), ('inmueble', %s))", (cid, iid))
+            c.execute("DELETE FROM inmuebles_visitante WHERE id = %s", (iid,))
