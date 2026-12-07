@@ -182,6 +182,53 @@ def conjuntos_qr_paso_todos():
     return jsonify({"ok": True, "paso": paso, "accion": accion, "cambiados": n})
 
 
+# ── Marca «Listo para INM» (Petra Inmobiliaria) ─────────────────────────────
+# listo_inm_at: NULL = no listo; con fecha = listo y desde cuándo.
+_LISTO_INM = {"toggle": "CASE WHEN listo_inm_at IS NULL THEN NOW() ELSE NULL END",
+              "marcar": "COALESCE(listo_inm_at, NOW())", "limpiar": "NULL"}
+
+
+def _listo_inm(tabla, fid):
+    accion = _accion_valida(_json(), tuple(_LISTO_INM))
+    if not accion:
+        return None, (jsonify({"error": "accion_invalida"}), 400)
+    with db._conexion_directa(timeout=10) as conn:
+        fila = conn.execute(
+            f"UPDATE {tabla} SET listo_inm_at = {_LISTO_INM[accion]} "
+            f" WHERE id = %s RETURNING listo_inm_at", (fid,)).fetchone()
+        conn.commit()
+    if not fila:
+        return None, (jsonify({"error": "no_encontrado"}), 404)
+    log.info("[interno] listo-inm %s %s → %s", tabla, fid, accion)
+    return fila[0], None
+
+
+def _resp_listo(fecha):
+    return jsonify({"ok": True, "listo": fecha is not None,
+                    "listo_inm_at": fecha.isoformat() if fecha else None})
+
+
+@qr_interno_bp.post("/conjuntos/<int:cid>/listo-inm")
+@requiere_token
+def conjunto_listo_inm(cid):
+    """Body: {accion: toggle|marcar|limpiar} → {listo, listo_inm_at}."""
+    fecha, error = _listo_inm("conjuntos_visitante", cid)
+    if error:
+        return error
+    _cache_bust()
+    return _resp_listo(fecha)
+
+
+@qr_interno_bp.post("/inmuebles/<int:iid>/listo-inm")
+@requiere_token
+def inmueble_listo_inm(iid):
+    """Body: {accion: toggle|marcar|limpiar} → {listo, listo_inm_at}."""
+    fecha, error = _listo_inm("inmuebles_visitante", iid)
+    if error:
+        return error
+    return _resp_listo(fecha)
+
+
 # ── Inmuebles (inmuebles_visitante: datos del inmueble) ─────────────────────
 # Las etapas del seguimiento (bienvenida_at, datos_confirmado_at, ...) NO van
 # aquí: son de propietarios (/interno/v1/seguimiento/... en ese servicio).
