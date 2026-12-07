@@ -149,6 +149,11 @@
   {
    "servicio": "qr",
    "metodo": "POST",
+   "ruta": "/conjuntos/1/listo-inm"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
    "ruta": "/conjuntos/1/qr-paso"
   },
   {
@@ -200,6 +205,11 @@
    "servicio": "qr",
    "metodo": "POST",
    "ruta": "/inmuebles/1/gestion-petra"
+  },
+  {
+   "servicio": "qr",
+   "metodo": "POST",
+   "ruta": "/inmuebles/1/listo-inm"
   },
   {
    "servicio": "qr",

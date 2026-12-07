@@ -106,7 +106,15 @@ _TOOLS = [
     },
     {
         "name": "listar_conjuntos",
-        "description": "Lista conjuntos con su código, nombre y ciudad.",
+        "description": ("Lista conjuntos con su código, nombre, ciudad y "
+                        "listo_inm (true si Fabricio lo marcó listo para "
+                        "Petra Inmobiliaria)."),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "listar_listos_inm",
+        "description": ("Conjuntos e inmuebles que Fabricio marcó como listos "
+                        "para Petra Inmobiliaria; los agentes solo trabajan estos."),
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -450,7 +458,8 @@ _TOOLS = [
     {
         "name": "listar_inmuebles",
         "description": (
-            "Lista los inmuebles de un conjunto (activos por defecto) con sus datos."
+            "Lista los inmuebles de un conjunto (activos por defecto) con sus datos "
+            "y listo_inm (true si está marcado listo para Petra Inmobiliaria)."
         ),
         "inputSchema": {
             "type": "object",
@@ -1003,16 +1012,49 @@ def _t_crear_agente(args):
 def _t_listar_conjuntos(args):
     with _db._conexion_directa(timeout=10) as conn:
         rows = conn.execute(
-            "SELECT codigo, nombre, ciudad "
+            "SELECT codigo, nombre, ciudad, listo_inm_at IS NOT NULL "
             "  FROM conjuntos_visitante "
             " ORDER BY nombre ASC LIMIT 500"
         ).fetchall()
     return {
         "count": len(rows),
         "conjuntos": [
-            {"codigo": r[0], "nombre": r[1], "ciudad": r[2] or ""}
+            {"codigo": r[0], "nombre": r[1], "ciudad": r[2] or "",
+             "listo_inm": bool(r[3])}
             for r in rows
         ],
+    }
+
+
+def _iso(f):
+    return f.isoformat() if f else None
+
+
+def _t_listar_listos_inm(args):
+    """Lo que Fabricio marcó «Listo para INM» (listo_inm_at no NULL)."""
+    with _db._conexion_directa(timeout=10) as conn:
+        conjuntos = conn.execute(
+            "SELECT codigo, nombre, ciudad, listo_inm_at FROM conjuntos_visitante "
+            " WHERE listo_inm_at IS NOT NULL ORDER BY listo_inm_at DESC, id DESC"
+        ).fetchall()
+        inmuebles = conn.execute(
+            "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, i.activo, "
+            "       i.listo_inm_at "
+            "  FROM inmuebles_visitante i "
+            "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
+            " WHERE i.listo_inm_at IS NOT NULL "
+            " ORDER BY i.listo_inm_at DESC, i.id DESC"
+        ).fetchall()
+    return {
+        "conjuntos": [{"codigo": r[0], "nombre": r[1], "ciudad": r[2] or "",
+                       "listo_inm_at": _iso(r[3])} for r in conjuntos],
+        "inmuebles": [{"codigo_inmueble": _codigo_inmueble(r[0]),
+                       "conjunto": {"codigo": r[1], "nombre": r[2]},
+                       "tipo": r[3], "nro": r[4], "operacion": r[5],
+                       "activo": bool(r[6]), "listo_inm_at": _iso(r[7])}
+                      for r in inmuebles],
+        "total_conjuntos": len(conjuntos),
+        "total_inmuebles": len(inmuebles),
     }
 
 
@@ -1844,19 +1886,20 @@ def _t_listar_inmuebles(args):
         rows = conn.execute(
             "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
             "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en, "
-            "       es_inmobiliaria "
+            "       es_inmobiliaria, listo_inm_at IS NOT NULL "
             "  FROM inmuebles_visitante WHERE conjunto_id = %s "
             + ("" if args.get("incluir_inactivos") else "AND activo ")
             + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
             "precio", "admin_valor", "admin_incluida", "propietario_telefono",
-            "activo", "creado_en", "es_inmobiliaria")
+            "activo", "creado_en", "es_inmobiliaria", "listo_inm")
     out = []
     for r in rows:
         d = dict(zip(cols, r))
         d["anunciante"] = _anunciante(d.pop("es_inmobiliaria"))
         d["creado_en"] = d["creado_en"].isoformat() if d["creado_en"] else ""
         d["codigo_inmueble"] = _codigo_inmueble(d["id"])
+        d["listo_inm"] = bool(d["listo_inm"])
         out.append(d)
     return {"codigo": cod, "total": len(out), "inmuebles": out}
 
@@ -2345,6 +2388,7 @@ def _t_anular_incentivo(args):
 
 
 _TOOL_FNS = {
+    "listar_listos_inm": _t_listar_listos_inm,
     "listar_agentes": _t_listar_agentes,
     "ficha_agente": _t_ficha_agente,
     "cambiar_estado_agente": _t_cambiar_estado_agente,

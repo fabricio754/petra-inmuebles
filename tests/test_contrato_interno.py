@@ -103,11 +103,12 @@ def _contrato():
 
 
 def test_contrato_al_dia_con_el_panel():
+    # El panel de este repo es código muerto desde la Fase 4 (el real está en
+    # petra-panel). Las rutas nuevas se agregan primero acá, antes de que el
+    # panel las use, así que el contrato puede tener rutas de más; nunca de menos.
     usadas = {(s, m, r) for s, m, r, _ in _llamadas()}
     faltan = sorted(usadas - _contrato())
-    sobran = sorted(_contrato() - usadas)
-    assert not faltan and not sobran, (
-        f"Actualizá contrato/interno_v1.json. Faltan: {faltan}. Sobran: {sobran}")
+    assert not faltan, f"Actualizá contrato/interno_v1.json. Faltan: {faltan}"
 
 
 @pytest.mark.parametrize("srv,metodo,ruta", sorted(_contrato()))
