@@ -187,3 +187,73 @@ def test_error_de_github_con_motivo(mcp, monkeypatch):
 def test_estado_de_trabajo_inexistente(mcp):
     assert _llamar(mcp, "estado_media", {"trabajo_id": 999999999})["error"] \
         == "trabajo_no_encontrado:999999999"
+
+
+# --- Archivo directo (contenido_base64) --------------------------------------
+
+def _subir_falso(monkeypatch):
+    subidos = []
+    from app import media_inm
+
+    def subir(contenido, ruta):
+        subidos.append((ruta, contenido))
+        return f"https://petra-inmuebles.onrender.com/inm-media/{ruta}", None
+    monkeypatch.setattr(media_inm, "subir_detalle", subir)
+    monkeypatch.setattr(mv.requests, "get", lambda *a, **k: pytest.fail("no debe descargar"))
+    return subidos
+
+
+def test_base64_sube_y_registra(mcp, monkeypatch):
+    import base64
+    subidos = _subir_falso(monkeypatch)
+    foto = b"\xff\xd8\xff\xe0recorte"
+    r = _llamar(mcp, "agregar_media", {
+        "codigo_conjunto": COD, "tipo": "otro", "nota": "Recorte",
+        "contenido_base64": base64.b64encode(foto).decode(),
+        "mime": "image/jpeg", "nombre_archivo": "recorte.jpg"})
+    assert r["ok"] and r["tamano_bytes"] == len(foto)
+    assert "/inm-media/conjuntos/TESTVIDEO/" in r["url_guardada"]
+    assert r["url_guardada"].endswith(".jpg")
+    assert subidos[0][1] == foto
+    fila = _q("SELECT tipo, mime, source_url, nota FROM qr.petra_conjunto_media "
+              "WHERE id = %s", (r["id"],))[0]
+    assert fila == ("otro", "image/jpeg", "archivo:recorte.jpg", "Recorte")
+
+
+def test_base64_data_uri_y_mime_por_nombre(mcp, monkeypatch):
+    import base64
+    _subir_falso(monkeypatch)
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\nxx").decode()
+    r = _llamar(mcp, "agregar_media", {"codigo_conjunto": COD, "tipo": "otro",
+                                       "contenido_base64": f"data:image/png;base64,{png}"})
+    assert r["ok"] and r["url_guardada"].endswith(".png")
+    r = _llamar(mcp, "agregar_media", {"codigo_conjunto": COD, "tipo": "otro",
+                                       "contenido_base64": png, "nombre_archivo": "a.webp"})
+    assert r["ok"] and r["url_guardada"].endswith(".webp") and r["mime"] == "image/webp"
+
+
+def test_base64_errores(mcp, monkeypatch):
+    import base64
+    from app import petra_mcp
+    _subir_falso(monkeypatch)
+    ok = base64.b64encode(b"x" * 10).decode()
+    assert "uno de los dos" in _llamar(mcp, "agregar_media", {"codigo_conjunto": COD})["error"]
+    assert "uno de los dos" in _llamar(mcp, "agregar_media", {
+        "codigo_conjunto": COD, "url": "https://x/a.jpg", "contenido_base64": ok})["error"]
+    assert _llamar(mcp, "agregar_media", {"codigo_conjunto": COD,
+                                          "contenido_base64": "no es base64!!"}) \
+        == {"error": "contenido_base64_invalido"}
+    monkeypatch.setattr(petra_mcp, "BASE64_MAX", 100)
+    r = _llamar(mcp, "agregar_media", {"codigo_conjunto": COD,
+                                       "contenido_base64": base64.b64encode(b"y" * 500).decode()})
+    assert r["error"].startswith("archivo_muy_grande")
+    assert not _q("SELECT 1 FROM qr.petra_conjunto_media m JOIN conjuntos_visitante c "
+                  "ON c.id = m.conjunto_id WHERE c.codigo = %s", (COD,))
+
+
+def test_esquema_agregar_media():
+    from app.petra_mcp import _TOOLS
+    t = next(t for t in _TOOLS if t["name"] == "agregar_media")
+    props = t["inputSchema"]["properties"]
+    assert {"url", "contenido_base64", "mime", "nombre_archivo"} <= set(props)
+    assert t["inputSchema"]["required"] == ["codigo_conjunto"]
