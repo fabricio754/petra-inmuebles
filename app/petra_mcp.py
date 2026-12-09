@@ -205,13 +205,30 @@ _TOOLS = [
             "videos de más de 20 MB se parten en trozos SIN perder calidad "
             "(cada parte queda como media aparte con '(parte i/n)' en la "
             "nota), en segundo plano: la respuesta trae trabajo_id y las URLs "
-            "se consultan con estado_media."
+            "se consultan con estado_media. En vez de url se puede mandar el "
+            "archivo directo en contenido_base64 (con mime y nombre_archivo), "
+            "hasta 10 MB: por ejemplo un recorte de foto. La respuesta trae "
+            "url_guardada (/inm-media/...)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "codigo_conjunto": {"type": "string", "description": "Ej: '1024'."},
-                "url": {"type": "string", "description": "URL de donde descargar el archivo."},
+                "url": {"type": "string",
+                        "description": "URL de donde descargar el archivo. "
+                                       "Usar esto O contenido_base64, no los dos."},
+                "contenido_base64": {
+                    "type": "string",
+                    "description": "El archivo en base64 (alternativa a url). "
+                                   "Máximo 10 MB ya decodificado.",
+                },
+                "mime": {"type": "string",
+                         "description": "Con contenido_base64: tipo del archivo, "
+                                        "ej. 'image/jpeg'. Si falta se deduce de "
+                                        "nombre_archivo."},
+                "nombre_archivo": {"type": "string",
+                                   "description": "Con contenido_base64: nombre "
+                                                  "original, ej. 'recorte.jpg'."},
                 "tipo": {
                     "type": "string",
                     "description": (
@@ -229,7 +246,7 @@ _TOOLS = [
                 },
                 "nota": {"type": "string", "description": "Descripción corta."},
             },
-            "required": ["codigo_conjunto", "url"],
+            "required": ["codigo_conjunto"],
         },
     },
     {
@@ -1239,6 +1256,43 @@ def _inferir_extension(mime, source_url):
     return "bin"
 
 
+BASE64_MAX = 10 * 1024 * 1024  # bytes ya decodificados
+
+
+def _guardar_base64(b64, destino, mime, nombre):
+    """Decodifica contenido_base64 a `destino`. Devuelve (bytes, mime).
+    Acepta el prefijo 'data:<mime>;base64,'. Lanza ErrorMedia con el motivo."""
+    import base64 as _b64
+    import binascii as _binascii
+    import mimetypes as _mimetypes
+    from app import media_video as mv
+
+    texto = b64.strip() if isinstance(b64, str) else ""
+    if texto.startswith("data:") and "," in texto:
+        cabecera, texto = texto.split(",", 1)
+        mime = mime or cabecera[5:].split(";")[0]
+    texto = "".join(texto.split())
+    # Corta antes de decodificar algo enorme (4 caracteres base64 = 3 bytes).
+    if len(texto) * 3 // 4 > BASE64_MAX + 3:
+        raise mv.ErrorMedia(f"archivo_muy_grande:{len(texto) * 3 // 4 // mv.MB}MB "
+                            f"(máximo {BASE64_MAX // mv.MB}MB por contenido_base64)")
+    try:
+        datos = _b64.b64decode(texto, validate=True)
+    except (_binascii.Error, ValueError):
+        raise mv.ErrorMedia("contenido_base64_invalido")
+    if not datos:
+        raise mv.ErrorMedia("contenido_base64_vacio")
+    if len(datos) > BASE64_MAX:
+        raise mv.ErrorMedia(f"archivo_muy_grande:{len(datos) // mv.MB}MB "
+                            f"(máximo {BASE64_MAX // mv.MB}MB por contenido_base64)")
+    with open(destino, "wb") as f:
+        f.write(datos)
+    mime = (mime or "").split(";")[0].strip().lower() or \
+        (_mimetypes.guess_type(nombre)[0] if nombre else None) or \
+        "application/octet-stream"
+    return len(datos), mime
+
+
 def _t_agregar_media(args):
     import os as _os
     import shutil as _shutil
@@ -1247,11 +1301,14 @@ def _t_agregar_media(args):
 
     cod_conj = (args.get("codigo_conjunto") or "").strip()
     url = (args.get("url") or "").strip()
+    b64 = args.get("contenido_base64") or ""
     tipo = (args.get("tipo") or "foto_conjunto").strip()
     cod_inm = (args.get("codigo_inmueble") or "").strip()
     nota = (args.get("nota") or "").strip()
-    if not cod_conj or not url:
-        return {"error": "falta codigo_conjunto o url"}
+    if not cod_conj:
+        return {"error": "falta codigo_conjunto"}
+    if bool(url) == bool(b64):
+        return {"error": "mandar url o contenido_base64 (uno de los dos)"}
     if tipo not in _TIPOS_MEDIA_VALIDOS:
         return {"error": f"tipo_invalido:{tipo}",
                 "validos": sorted(_TIPOS_MEDIA_VALIDOS)}
@@ -1277,15 +1334,21 @@ def _t_agregar_media(args):
             except Exception:
                 pass
 
-    # 2) Descargar a disco (no a memoria: un video grande tumbaba el bot).
+    # 2) Archivo a disco (no a memoria: un video grande tumbaba el bot).
     carpeta = mv.carpeta_temporal()
     original = _os.path.join(carpeta, "original")
     try:
-        tam, mime = mv.descargar(url, original)
+        if b64:
+            nombre = _os.path.basename((args.get("nombre_archivo") or "").strip())
+            tam, mime = _guardar_base64(b64, original, args.get("mime"), nombre)
+            url = f"archivo:{nombre or 'sin_nombre'}"  # queda en source_url
+        else:
+            nombre = ""
+            tam, mime = mv.descargar(url, original)
     except mv.ErrorMedia as e:
         _shutil.rmtree(carpeta, ignore_errors=True)
         return {"error": str(e)}
-    ext = _inferir_extension(mime, url)
+    ext = _inferir_extension(mime, nombre or url)
     datos = {"conjunto_id": conjunto_id, "inmueble_id": inmueble_id,
              "cod_conj": cod_conj, "cod_inm": cod_inm or None, "tipo": tipo,
              "nota": nota, "url": url, "mime": mime, "ext": ext}
