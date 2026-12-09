@@ -207,8 +207,10 @@ _TOOLS = [
             "nota), en segundo plano: la respuesta trae trabajo_id y las URLs "
             "se consultan con estado_media. En vez de url se puede mandar el "
             "archivo directo en contenido_base64 (con mime y nombre_archivo), "
-            "hasta 10 MB: por ejemplo un recorte de foto. La respuesta trae "
-            "url_guardada (/inm-media/...)."
+            "hasta 10 MB: por ejemplo un recorte de foto. O, si el archivo ya "
+            "está en el repo petra-inm (git push a una rama claude/*), pasar "
+            "rama + ruta_repo (hasta 10 MB): el servidor lo copia a la media. "
+            "La respuesta trae url_guardada (/inm-media/...)."
         ),
         "inputSchema": {
             "type": "object",
@@ -229,6 +231,13 @@ _TOOLS = [
                 "nombre_archivo": {"type": "string",
                                    "description": "Con contenido_base64: nombre "
                                                   "original, ej. 'recorte.jpg'."},
+                "rama": {"type": "string",
+                         "description": "Alternativa a url: rama de "
+                                        "fabricio754/petra-inm donde ya está el "
+                                        "archivo. Solo ramas claude/*. Va con ruta_repo."},
+                "ruta_repo": {"type": "string",
+                              "description": "Con rama: ruta del archivo en esa rama, "
+                                             "ej. 'recortes/1024/foto1.jpg'. Sin '..'."},
                 "tipo": {
                     "type": "string",
                     "description": (
@@ -1257,6 +1266,7 @@ def _inferir_extension(mime, source_url):
 
 
 BASE64_MAX = 10 * 1024 * 1024  # bytes ya decodificados
+RAMA_MAX = 10 * 1024 * 1024    # archivo leído de una rama claude/* de petra-inm
 
 
 def _guardar_base64(b64, destino, mime, nombre):
@@ -1302,13 +1312,17 @@ def _t_agregar_media(args):
     cod_conj = (args.get("codigo_conjunto") or "").strip()
     url = (args.get("url") or "").strip()
     b64 = args.get("contenido_base64") or ""
+    rama = (args.get("rama") or "").strip()
+    ruta_repo = (args.get("ruta_repo") or "").strip()
     tipo = (args.get("tipo") or "foto_conjunto").strip()
     cod_inm = (args.get("codigo_inmueble") or "").strip()
     nota = (args.get("nota") or "").strip()
     if not cod_conj:
         return {"error": "falta codigo_conjunto"}
-    if bool(url) == bool(b64):
-        return {"error": "mandar url o contenido_base64 (uno de los dos)"}
+    if bool(rama) != bool(ruta_repo):
+        return {"error": "rama y ruta_repo van juntos"}
+    if [bool(url), bool(b64), bool(rama)].count(True) != 1:
+        return {"error": "mandar url, contenido_base64 o rama + ruta_repo (uno solo)"}
     if tipo not in _TIPOS_MEDIA_VALIDOS:
         return {"error": f"tipo_invalido:{tipo}",
                 "validos": sorted(_TIPOS_MEDIA_VALIDOS)}
@@ -1342,6 +1356,16 @@ def _t_agregar_media(args):
             nombre = _os.path.basename((args.get("nombre_archivo") or "").strip())
             tam, mime = _guardar_base64(b64, original, args.get("mime"), nombre)
             url = f"archivo:{nombre or 'sin_nombre'}"  # queda en source_url
+        elif rama:
+            from app import media_inm
+            import mimetypes as _mimetypes
+            tam, motivo = media_inm.leer_de_rama(rama, ruta_repo, original, RAMA_MAX)
+            if motivo:
+                raise mv.ErrorMedia(motivo)
+            nombre = _os.path.basename(ruta_repo)
+            mime = (args.get("mime") or "").strip().lower() or \
+                _mimetypes.guess_type(nombre)[0] or "application/octet-stream"
+            url = f"petra-inm:{rama}:{ruta_repo}"  # queda en source_url
         else:
             nombre = ""
             tam, mime = mv.descargar(url, original)
