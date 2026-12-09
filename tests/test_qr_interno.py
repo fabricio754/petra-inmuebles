@@ -180,3 +180,26 @@ def test_inmueble_gestion_petra_y_borrar_varios(cliente):
     assert r.get_json()["eliminados"] == 2
     assert cliente.post("/interno/v1/inmuebles/eliminar", headers=H,
                         json={"ids": []}).status_code == 400
+
+
+def test_inmueble_propietario_username(cliente):
+    cid = _conjunto(cliente)
+    r = cliente.post("/interno/v1/inmuebles", headers=H, json={
+        "conjunto_id": cid, "operacion": "arriendo", "propietario_username": " @dueno1 "})
+    assert r.status_code == 201
+    iid = r.get_json()["id"]
+    assert _inm(iid, "propietario_username, propietario_telefono") == ("dueno1", None)
+    # Crear sin el campo lo deja en NULL.
+    otro = cliente.post("/interno/v1/inmuebles", headers=H, json={
+        "conjunto_id": cid, "operacion": "venta"}).get_json()["id"]
+    assert _inm(otro, "propietario_username") == (None,)
+
+    assert cliente.patch(f"/interno/v1/inmuebles/{iid}", headers=H,
+                         json={"propietario_username": "@ME4561"}).status_code == 200
+    assert _inm(iid, "propietario_username") == ("ME4561",)
+    # Editar otro campo no lo toca.
+    cliente.patch(f"/interno/v1/inmuebles/{iid}", headers=H, json={"m2": 50})
+    assert _inm(iid, "propietario_username") == ("ME4561",)
+    assert cliente.patch(f"/interno/v1/inmuebles/{iid}", headers=H,
+                         json={"propietario_username": ""}).status_code == 200
+    assert _inm(iid, "propietario_username") == (None,)

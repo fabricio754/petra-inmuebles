@@ -236,7 +236,8 @@ def inmueble_listo_inm(iid):
 TIPOS_INMUEBLE = {"apartamento", "casa", "oficina", "parqueadero",
                   "deposito", "habitacion", "local"}
 _NUMEROS = ("habitaciones", "banos", "m2", "precio")
-_EDITABLES = ("nro", "operacion", "tipo", *_NUMEROS, "propietario_telefono")
+_EDITABLES = ("nro", "operacion", "tipo", *_NUMEROS, "propietario_telefono",
+              "propietario_username")
 _ALTERNABLES = ("activo", "es_inmobiliaria")
 
 
@@ -272,6 +273,10 @@ def _datos_inmueble(d, parcial):
             campos[n] = v
     if "propietario_telefono" in d or not parcial:
         campos["propietario_telefono"] = _texto(d, "propietario_telefono")
+    if "propietario_username" in d or not parcial:
+        # Usuario de WhatsApp sin la @ inicial; vacío = NULL.
+        u = str(d.get("propietario_username") or "").strip().lstrip("@").strip()
+        campos["propietario_username"] = u or None
     return campos, None
 
 
@@ -279,7 +284,7 @@ def _datos_inmueble(d, parcial):
 @requiere_token
 def inmueble_crear():
     """Body: {conjunto_id, operacion, tipo?, nro?, habitaciones?, banos?,
-    m2?, precio?, propietario_telefono?} → 201 {id}."""
+    m2?, precio?, propietario_telefono?, propietario_username?} → 201 {id}."""
     d = _json()
     try:
         cid = int(d.get("conjunto_id"))
