@@ -402,7 +402,8 @@ _TOOLS = [
             "Devuelve toda la info de un conjunto por código (nombre, "
             "ciudad, barrio, dirección, maps, fecha activación, flags de "
             "envío, notas) + la lista de agentes que tienen asignado ese "
-            "código."
+            "código + sus inmuebles activos (con propietario_telefono y "
+            "propietario_username)."
         ),
         "inputSchema": {
             "type": "object",
@@ -474,6 +475,10 @@ _TOOLS = [
                 "admin_incluida": {"type": "boolean"},
                 "propietario_telefono": {"type": "string",
                                          "description": "Celular del propietario (la DB lo normaliza a 57...)."},
+                "propietario_username": {"type": "string",
+                                         "description": "Usuario de WhatsApp del propietario "
+                                                        "cuando el aviso no trae número "
+                                                        "(se guarda sin la @)."},
                 "anunciante": {"type": "string", "enum": ["propietario", "inmobiliaria"],
                                "description": "Quién lo anuncia. Default propietario."},
                 "forzar": {"type": "boolean", "description": "Crear aunque exista uno igual."},
@@ -513,7 +518,8 @@ _TOOLS = [
         "description": (
             "Edita un inmueble. Campos: tipo, nro, operacion, habitaciones, "
             "banos, m2, precio, admin_valor, admin_incluida, "
-            "propietario_telefono (uno solo), activo (false = despublicado), "
+            "propietario_telefono (uno solo), propietario_username (usuario de "
+            "WhatsApp, sin @; \"\" lo borra), activo (false = despublicado), "
             "anunciante ('propietario' | 'inmobiliaria'). "
             "Para cambiarlo de conjunto usar mover_inmueble."
         ),
@@ -535,6 +541,7 @@ _TOOLS = [
                         "admin_valor": {"type": "integer"},
                         "admin_incluida": {"type": "boolean"},
                         "propietario_telefono": {"type": "string"},
+                        "propietario_username": {"type": "string"},
                         "activo": {"type": "boolean"},
                     },
                 },
@@ -1863,6 +1870,11 @@ def _t_ficha_conjunto(args):
             " WHERE ac.conjunto_id = %s ORDER BY ac.asignado_at ASC",
             (row[0],)
         ).fetchall()
+        inms = conn.execute(
+            "SELECT id, tipo, nro, operacion, precio, propietario_telefono, "
+            "       propietario_username "
+            "  FROM inmuebles_visitante WHERE conjunto_id = %s AND activo "
+            " ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     return {
         "codigo": row[1], "nombre": row[2],
         "ciudad": row[3] or "", "barrio": row[4] or "",
@@ -1886,6 +1898,12 @@ def _t_ficha_conjunto(args):
              "fecha_envio_qr": a[2].isoformat() if a[2] else ""}
             for a in agts
         ],
+        "inmuebles": [
+            {"codigo_inmueble": _codigo_inmueble(i[0]), "tipo": i[1], "nro": i[2],
+             "operacion": i[3], "precio": i[4], "propietario_telefono": i[5],
+             "propietario_username": i[6]}
+            for i in inms
+        ],
     }
 
 
@@ -1907,6 +1925,7 @@ def _t_crear_inmueble(args):
     tipo = (args.get("tipo") or "apartamento").strip().lower()
     nro = (args.get("nro") or "").strip() or "(sin especificar)"
     tel = (args.get("propietario_telefono") or "").strip() or None
+    username = _username(args.get("propietario_username"))
     anunciante = (args.get("anunciante") or "propietario").strip().lower()
     if not cod:
         return {"error": "falta codigo"}
@@ -1946,18 +1965,20 @@ def _t_crear_inmueble(args):
             "INSERT INTO inmuebles_visitante "
             "(conjunto_id, tipo, nro, operacion, habitaciones, banos, m2, "
             " precio, admin_valor, admin_incluida, propietario_telefono, "
-            " fuente, activo, es_inmobiliaria) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE, %s) "
+            " propietario_username, fuente, activo, es_inmobiliaria) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE, %s) "
             "RETURNING id, propietario_telefono",
             (cid, tipo, nro, operacion, hab, banos, m2, precio,
-             admin_valor, admin_incluida, tel, anunciante == "inmobiliaria")).fetchone()
+             admin_valor, admin_incluida, tel, username,
+             anunciante == "inmobiliaria")).fetchone()
         conn.commit()
     log.info("[mcp] crear_inmueble id=%s conjunto=%s op=%s tipo=%s",
              nuevo[0], cod, operacion, tipo)
     return {"ok": True, "inmueble_id": nuevo[0],
             "codigo_inmueble": _codigo_inmueble(nuevo[0]), "codigo": cod,
             "operacion": operacion, "tipo": tipo, "nro": nro, "precio": precio,
-            "propietario_telefono": nuevo[1], "anunciante": anunciante}
+            "propietario_telefono": nuevo[1], "propietario_username": username,
+            "anunciante": anunciante}
 
 
 def _t_listar_inmuebles(args):
@@ -1973,13 +1994,14 @@ def _t_listar_inmuebles(args):
         rows = conn.execute(
             "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
             "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en, "
-            "       es_inmobiliaria, listo_inm_at IS NOT NULL "
+            "       es_inmobiliaria, listo_inm_at IS NOT NULL, propietario_username "
             "  FROM inmuebles_visitante WHERE conjunto_id = %s "
             + ("" if args.get("incluir_inactivos") else "AND activo ")
             + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
             "precio", "admin_valor", "admin_incluida", "propietario_telefono",
-            "activo", "creado_en", "es_inmobiliaria", "listo_inm")
+            "activo", "creado_en", "es_inmobiliaria", "listo_inm",
+            "propietario_username")
     out = []
     for r in rows:
         d = dict(zip(cols, r))
@@ -2004,7 +2026,14 @@ _CAMPOS_INMUEBLE = {
     "anunciante": "anunciante", "tipo": "txt", "nro": "txt", "operacion": "txt", "habitaciones": "int",
     "banos": "int", "m2": "int", "precio": "int", "admin_valor": "int",
     "admin_incluida": "bool", "propietario_telefono": "txt", "activo": "bool",
+    "propietario_username": "username",
 }
+
+
+def _username(v):
+    """Usuario de WhatsApp sin la @ inicial; vacío → None."""
+    v = str(v or "").strip().lstrip("@").strip()
+    return v or None
 
 
 def _codigo_inmueble(iid):
@@ -2031,7 +2060,7 @@ def _t_ficha_inmueble(args):
             "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, "
             "       i.habitaciones, i.banos, i.m2, i.precio, i.admin_valor, "
             "       i.admin_incluida, i.propietario_telefono, i.activo, "
-            "       i.fuente, i.creado_en, i.es_inmobiliaria "
+            "       i.fuente, i.creado_en, i.es_inmobiliaria, i.propietario_username "
             "  FROM inmuebles_visitante i "
             "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
             " WHERE i.id = %s", (iid,))
@@ -2069,6 +2098,10 @@ def _t_actualizar_inmueble(args):
                 return {"error": f"anunciante_invalido:{v}", "validos": list(_ANUNCIANTES)}
             set_parts.append("es_inmobiliaria = %s")
             params.append(v == "inmobiliaria")
+            continue
+        if clase == "username":
+            set_parts.append("propietario_username = %s")
+            params.append(_username(v))
             continue
         if clase == "int":
             try:
