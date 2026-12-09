@@ -237,8 +237,8 @@ def test_base64_errores(mcp, monkeypatch):
     from app import petra_mcp
     _subir_falso(monkeypatch)
     ok = base64.b64encode(b"x" * 10).decode()
-    assert "uno de los dos" in _llamar(mcp, "agregar_media", {"codigo_conjunto": COD})["error"]
-    assert "uno de los dos" in _llamar(mcp, "agregar_media", {
+    assert "uno solo" in _llamar(mcp, "agregar_media", {"codigo_conjunto": COD})["error"]
+    assert "uno solo" in _llamar(mcp, "agregar_media", {
         "codigo_conjunto": COD, "url": "https://x/a.jpg", "contenido_base64": ok})["error"]
     assert _llamar(mcp, "agregar_media", {"codigo_conjunto": COD,
                                           "contenido_base64": "no es base64!!"}) \
@@ -255,5 +255,80 @@ def test_esquema_agregar_media():
     from app.petra_mcp import _TOOLS
     t = next(t for t in _TOOLS if t["name"] == "agregar_media")
     props = t["inputSchema"]["properties"]
-    assert {"url", "contenido_base64", "mime", "nombre_archivo"} <= set(props)
+    assert {"url", "contenido_base64", "mime", "nombre_archivo", "rama", "ruta_repo"} <= set(props)
     assert t["inputSchema"]["required"] == ["codigo_conjunto"]
+
+
+# --- Archivo que el agente subió a una rama claude/* de petra-inm ----------
+
+def _rama_falsa(monkeypatch, datos, status=200):
+    """GitHub falso: devuelve `datos` para la API de contenidos."""
+    from app import media_inm
+    pedidos = []
+    monkeypatch.setenv("INM_MEDIA_TOKEN", "token-falso")
+
+    def get(url, params=None, **k):
+        pedidos.append((url, params, k.get("headers", {}).get("Accept")))
+        return _Resp(datos, status=status, headers={"Content-Length": str(len(datos))})
+    monkeypatch.setattr(media_inm.requests, "get", get)
+    subidos = []
+
+    def subir(contenido, ruta):
+        subidos.append((ruta, contenido))
+        return f"https://petra-inmuebles.onrender.com/inm-media/{ruta}", None
+    monkeypatch.setattr(media_inm, "subir_detalle", subir)
+    return pedidos, subidos
+
+
+def test_rama_copia_y_registra(mcp, monkeypatch):
+    foto = b"\xff\xd8\xff\xe0recorte-de-rama"
+    pedidos, subidos = _rama_falsa(monkeypatch, foto)
+    r = _llamar(mcp, "agregar_media", {
+        "codigo_conjunto": COD, "tipo": "otro", "rama": "claude/registrador-x",
+        "ruta_repo": "recortes/1024/foto 1.jpg"})
+    assert r["ok"] and r["tamano_bytes"] == len(foto) and r["mime"] == "image/jpeg"
+    assert "/inm-media/conjuntos/TESTVIDEO/" in r["url_guardada"]
+    assert r["url_guardada"].endswith(".jpg")
+    url, params, accept = pedidos[0]
+    assert url.endswith("/contents/recortes/1024/foto%201.jpg")
+    assert params == {"ref": "claude/registrador-x"} and accept == "application/vnd.github.raw"
+    assert subidos == [(subidos[0][0], foto)]
+    fila = _q("SELECT tipo, source_url FROM qr.petra_conjunto_media WHERE id = %s", (r["id"],))[0]
+    assert fila == ("otro", "petra-inm:claude/registrador-x:recortes/1024/foto 1.jpg")
+
+
+@pytest.mark.parametrize("rama,ruta,error", [
+    ("videos", "a.jpg", "rama_invalida"),
+    ("main", "a.jpg", "rama_invalida"),
+    ("claude/", "a.jpg", "rama_invalida"),
+    ("claude/../videos", "a.jpg", "rama_invalida"),
+    ("claude/x", "../secreto.jpg", "ruta_repo_invalida"),
+    ("claude/x", "a/../../b.jpg", "ruta_repo_invalida"),
+    ("claude/x", "/etc/passwd", "ruta_repo_invalida"),
+    ("claude/x", "https://x/a.jpg", "ruta_repo_invalida"),
+    ("claude/x", "a.jpg?ref=videos", "ruta_repo_invalida"),
+])
+def test_rama_y_ruta_validadas(mcp, monkeypatch, rama, ruta, error):
+    pedidos, _ = _rama_falsa(monkeypatch, b"x")
+    r = _llamar(mcp, "agregar_media", {"codigo_conjunto": COD, "rama": rama, "ruta_repo": ruta})
+    assert r["error"].startswith(error) and not pedidos
+
+
+def test_rama_errores(mcp, monkeypatch):
+    from app import petra_mcp
+    assert _llamar(mcp, "agregar_media", {"codigo_conjunto": COD, "rama": "claude/x"})["error"] \
+        == "rama y ruta_repo van juntos"
+    assert "uno solo" in _llamar(mcp, "agregar_media", {
+        "codigo_conjunto": COD, "url": "https://x/a.jpg", "rama": "claude/x",
+        "ruta_repo": "a.jpg"})["error"]
+    _rama_falsa(monkeypatch, b"", status=404)
+    r = _llamar(mcp, "agregar_media", {"codigo_conjunto": COD, "rama": "claude/x",
+                                       "ruta_repo": "no/esta.jpg"})
+    assert r == {"error": "no_encontrado_en_rama:claude/x:no/esta.jpg"}
+    _rama_falsa(monkeypatch, b"z" * 500)
+    monkeypatch.setattr(petra_mcp, "RAMA_MAX", 100)
+    r = _llamar(mcp, "agregar_media", {"codigo_conjunto": COD, "rama": "claude/x",
+                                       "ruta_repo": "grande.jpg"})
+    assert r["error"].startswith("archivo_muy_grande")
+    assert not _q("SELECT 1 FROM qr.petra_conjunto_media m JOIN conjuntos_visitante c "
+                  "ON c.id = m.conjunto_id WHERE c.codigo = %s", (COD,))

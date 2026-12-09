@@ -179,3 +179,60 @@ def abrir(ruta, rango=None):
         if r.status_code == 416:
             return None, ultimo
     return None, ultimo
+
+
+# ── Archivos que un agente subió con git push a su rama claude/* ────────────
+_SEGURO = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/")
+
+
+def rama_agente_valida(br):
+    """Solo ramas claude/* (las de los agentes), sin '..' ni caracteres raros."""
+    return bool(br) and br.startswith("claude/") and len(br) > len("claude/") \
+        and ".." not in br and "//" not in br and set(br) <= _SEGURO
+
+
+def ruta_repo_valida(ruta):
+    """Ruta relativa dentro del repo: sin '..', sin '/' inicial, sin esquemas."""
+    if not ruta or ruta.startswith("/") or ruta.endswith("/") or "//" in ruta:
+        return False
+    if any(p in ("", ".", "..") for p in ruta.split("/")):
+        return False
+    return "://" not in ruta and "\\" not in ruta and all(
+        c.isprintable() and c not in '?#%"<>' for c in ruta)
+
+
+def leer_de_rama(br, ruta, destino, maximo):
+    """Copia a `destino` el archivo `ruta` de la rama `br` de petra-inm.
+    Devuelve (bytes, None) o (None, motivo). No carga el archivo en memoria."""
+    from urllib.parse import quote
+    if not rama_agente_valida(br):
+        return None, "rama_invalida (solo ramas claude/*)"
+    if not ruta_repo_valida(ruta):
+        return None, "ruta_repo_invalida"
+    if not _token():
+        return None, "falta_token_github"
+    try:
+        r = requests.get(
+            f"https://api.github.com/repos/{repo()}/contents/{quote(ruta, safe='/')}",
+            params={"ref": br}, stream=True, timeout=60,
+            headers={**_headers_api(), "Accept": "application/vnd.github.raw"})
+    except Exception as e:
+        return None, f"github_sin_respuesta:{type(e).__name__}"
+    with r:
+        if r.status_code == 404:
+            return None, f"no_encontrado_en_rama:{br}:{ruta}"
+        if not r.ok:
+            return None, f"github_{r.status_code}"
+        largo = int(r.headers.get("Content-Length") or 0)
+        if largo > maximo:
+            return None, f"archivo_muy_grande:{largo // 1048576}MB (máximo {maximo // 1048576}MB)"
+        total = 0
+        with open(destino, "wb") as f:
+            for trozo in r.iter_content(1048576):
+                total += len(trozo)
+                if total > maximo:
+                    return None, f"archivo_muy_grande:>{maximo // 1048576}MB"
+                f.write(trozo)
+    if not total:
+        return None, "archivo_vacio"
+    return total, None
