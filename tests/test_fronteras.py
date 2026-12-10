@@ -31,16 +31,9 @@ TABLAS_MOVIDAS = {
         "tablas": ("petra_flags", "campana_templates", "waba_conectadas",
                    "petra_kapso_numeros", "petra_contenidos", "petra_media_estacion",
                    "template_slots", "petra_disparadores"),
-        "solo_en": ("app/petra_panel.py", "app/panel/"),
+        "solo_en": ("app/panel/",),
     },
-    # Fase 1 paso 3 (014): propietarios lee y escribe solo su parte de
-    # `mensajes`. El resto lee la vista unificada public.mensajes.
-    "propietarios_mensajes": {
-        "esquema": "propietarios",
-        "tablas": ("mensajes",),
-        "solo_en": ("app/propietarios/",),
-    },
-    # El bot QR es todo app/ menos panel y propietarios (que leen por la vista).
+    # El bot QR es todo app/ menos app/panel/ (flags, código común).
     "qr": {
         "tablas": (
             "webhook_queue", "petra_llm_logs",
@@ -65,7 +58,7 @@ TABLAS_MOVIDAS = {
             "petra_administraciones_arriendo",
             "petra_dashboard_tokens"
         ),
-        "fuera_de": ("app/petra_panel.py", "app/panel/", "app/propietarios/"),
+        "fuera_de": ("app/panel/",),
     },
 }
 

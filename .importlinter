@@ -4,28 +4,8 @@ include_external_packages = False
 
 # Fronteras entre servicios (docs/plan-separacion-repos.md, fase 0).
 # grimp cuenta también los imports dentro de funciones.
-
-[importlinter:contract:propietarios-aislado]
-name = Propietarios no depende del bot QR ni del panel
-type = forbidden
-source_modules =
-    app.propietarios
-forbidden_modules =
-    app.server
-    app.scheduler
-    app.webhook_worker
-    app.whatsapp
-    app.tools
-    app.petra
-    app.petra_core
-    app.petra_router
-    app.petra_match
-    app.petra_mcp
-    app.petra_agents
-    app.petra_visitante
-    app.bot_petra
-    app.petra_panel
-    app.panel_server
+# Panel y propietarios viven en sus repos (Fase 4.4): aquí solo queda el
+# candado de la capa común.
 
 [importlinter:contract:db-base]
 name = La capa DB y los flags no dependen de ningún servicio
@@ -40,66 +20,7 @@ source_modules =
 forbidden_modules =
     app.server
     app.scheduler
-    app.propietarios
-    app.scheduler_propietarios
-    app.propietarios_server
-    app.panel_server
-    app.petra_panel
-    app.petra_kapso
-    app.asistente
     app.petra_core
     app.petra_agents
     app.petra_visitante
     app.whatsapp
-
-[importlinter:contract:panel-aislado]
-name = El panel no importa código del bot QR ni de propietarios (usa /interno/v1)
-type = forbidden
-source_modules =
-    app.petra_panel
-    app.panel
-forbidden_modules =
-    app.server
-    app.scheduler
-    app.webhook_worker
-    app.whatsapp
-    app.petra_core
-    app.petra_router
-    app.petra_match
-    app.petra_mcp
-    app.petra_agents
-    app.petra_visitante
-    app.bot_petra
-    app.propietarios
-    app.petra_kapso
-    app.asistente
-    app.scheduler_propietarios
-    app.propietarios_server
-    app.evals
-    app.evals_e2e
-
-[importlinter:contract:qr-aislado]
-name = El bot QR no importa código de propietarios (Kapso y sus crons viven en su servicio)
-type = forbidden
-source_modules =
-    app.server
-    app.scheduler
-    app.webhook_worker
-    app.whatsapp
-    app.tools
-    app.petra
-    app.petra_core
-    app.petra_router
-    app.petra_match
-    app.petra_mcp
-    app.petra_agents
-    app.petra_visitante
-    app.bot_petra
-    app.evals
-    app.evals_e2e
-forbidden_modules =
-    app.propietarios
-    app.petra_kapso
-    app.asistente
-    app.scheduler_propietarios
-    app.propietarios_server
