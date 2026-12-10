@@ -117,14 +117,15 @@ def test_listar_listos_inm(datos, interno, mcp):
     conj = [c for c in r["conjuntos"] if c["codigo"].startswith(PREFIJO)]
     inm = [i for i in r["inmuebles"] if i["conjunto"]["codigo"].startswith(PREFIJO)]
     assert [c["codigo"] for c in conj] == [PREFIJO + "2"]
-    assert set(conj[0]) == {"codigo", "nombre", "ciudad", "listo_inm_at"}
+    assert set(conj[0]) == {"codigo", "nombre", "ciudad", "listo_inm_at",
+                            "mandato_petra", "inmuebles_mandato_petra"}
     assert conj[0]["nombre"] == "Conjunto 2" and conj[0]["listo_inm_at"]
     assert len(inm) == 1
     assert inm[0] == {
         "codigo_inmueble": f"P{iid1:04d}",
         "conjunto": {"codigo": PREFIJO + "1", "nombre": "Conjunto 1"},
         "tipo": "apartamento", "nro": "101", "operacion": "arriendo", "activo": True,
-        "listo_inm_at": inm[0]["listo_inm_at"]}
+        "listo_inm_at": inm[0]["listo_inm_at"], "mandato_petra": False}
     assert inm[0]["listo_inm_at"]
     assert r["total_conjuntos"] == len(r["conjuntos"])
     assert r["total_inmuebles"] == len(r["inmuebles"])
