@@ -461,7 +461,8 @@ _TOOLS = [
             "pipeline automático de propietarios está pausado y la bienvenida "
             "se envía a mano desde el panel. Si ya existe un inmueble activo igual (mismo conjunto, "
             "nro, operación y tipo) no lo duplica: devuelve error ya_existe "
-            "con su id (forzar=true para crearlo igual)."
+            "con su id (forzar=true para crearlo igual). Opcional: descripcion "
+            "(texto libre, máx. 1.000 caracteres)."
         ),
         "inputSchema": {
             "type": "object",
@@ -483,6 +484,9 @@ _TOOLS = [
                                          "description": "Usuario de WhatsApp del propietario "
                                                         "cuando el aviso no trae número "
                                                         "(se guarda sin la @)."},
+                "descripcion": {"type": "string", "maxLength": 1000,
+                                "description": "Descripción libre del inmueble "
+                                               "(máx. 1.000 caracteres)."},
                 "anunciante": {"type": "string", "enum": ["propietario", "inmobiliaria"],
                                "description": "Quién lo anuncia. Default propietario."},
                 "forzar": {"type": "boolean", "description": "Crear aunque exista uno igual."},
@@ -494,7 +498,7 @@ _TOOLS = [
         "name": "listar_inmuebles",
         "description": (
             "Lista los inmuebles de un conjunto (activos por defecto) con sus datos "
-            "y listo_inm (true si está marcado listo para Petra Inmobiliaria)."
+            "(incluye descripcion) y listo_inm (true si está marcado listo para Petra Inmobiliaria)."
         ),
         "inputSchema": {
             "type": "object",
@@ -508,7 +512,7 @@ _TOOLS = [
     {
         "name": "ficha_inmueble",
         "description": (
-            "Ficha completa de un inmueble: datos, conjunto y su media "
+            "Ficha completa de un inmueble: datos (incluye descripcion), conjunto y su media "
             "(fotos/videos). codigo_inmueble es 'P' + id, ej. 'P0165' (o el id)."
         ),
         "inputSchema": {
@@ -523,7 +527,8 @@ _TOOLS = [
             "Edita un inmueble. Campos: tipo, nro, operacion, habitaciones, "
             "banos, m2, precio, admin_valor, admin_incluida, "
             "propietario_telefono (uno solo), propietario_username (usuario de "
-            "WhatsApp, sin @; \"\" lo borra), activo (false = despublicado), "
+            "WhatsApp, sin @; \"\" lo borra), descripcion (texto libre, máx. "
+            "1.000 caracteres; \"\" la borra), activo (false = despublicado), "
             "anunciante ('propietario' | 'inmobiliaria'). "
             "Para cambiarlo de conjunto usar mover_inmueble."
         ),
@@ -546,6 +551,7 @@ _TOOLS = [
                         "admin_incluida": {"type": "boolean"},
                         "propietario_telefono": {"type": "string"},
                         "propietario_username": {"type": "string"},
+                        "descripcion": {"type": "string", "maxLength": 1000},
                         "activo": {"type": "boolean"},
                     },
                 },
@@ -1947,6 +1953,10 @@ def _t_crear_inmueble(args):
     nro = (args.get("nro") or "").strip() or "(sin especificar)"
     tel = (args.get("propietario_telefono") or "").strip() or None
     username = _username(args.get("propietario_username"))
+    try:
+        descripcion = _descripcion(args.get("descripcion"))
+    except ValueError as e:
+        return {"error": str(e)}
     anunciante = (args.get("anunciante") or "propietario").strip().lower()
     if not cod:
         return {"error": "falta codigo"}
@@ -1986,11 +1996,11 @@ def _t_crear_inmueble(args):
             "INSERT INTO inmuebles_visitante "
             "(conjunto_id, tipo, nro, operacion, habitaciones, banos, m2, "
             " precio, admin_valor, admin_incluida, propietario_telefono, "
-            " propietario_username, fuente, activo, es_inmobiliaria) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE, %s) "
+            " propietario_username, descripcion, fuente, activo, es_inmobiliaria) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'petra', TRUE, %s) "
             "RETURNING id, propietario_telefono",
             (cid, tipo, nro, operacion, hab, banos, m2, precio,
-             admin_valor, admin_incluida, tel, username,
+             admin_valor, admin_incluida, tel, username, descripcion,
              anunciante == "inmobiliaria")).fetchone()
         conn.commit()
     log.info("[mcp] crear_inmueble id=%s conjunto=%s op=%s tipo=%s",
@@ -1999,7 +2009,7 @@ def _t_crear_inmueble(args):
             "codigo_inmueble": _codigo_inmueble(nuevo[0]), "codigo": cod,
             "operacion": operacion, "tipo": tipo, "nro": nro, "precio": precio,
             "propietario_telefono": nuevo[1], "propietario_username": username,
-            "anunciante": anunciante}
+            "descripcion": descripcion, "anunciante": anunciante}
 
 
 def _t_listar_inmuebles(args):
@@ -2015,14 +2025,15 @@ def _t_listar_inmuebles(args):
         rows = conn.execute(
             "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
             "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en, "
-            "       es_inmobiliaria, listo_inm_at IS NOT NULL, propietario_username "
+            "       es_inmobiliaria, listo_inm_at IS NOT NULL, propietario_username, "
+            "       descripcion "
             "  FROM inmuebles_visitante WHERE conjunto_id = %s "
             + ("" if args.get("incluir_inactivos") else "AND activo ")
             + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
             "precio", "admin_valor", "admin_incluida", "propietario_telefono",
             "activo", "creado_en", "es_inmobiliaria", "listo_inm",
-            "propietario_username")
+            "propietario_username", "descripcion")
     out = []
     for r in rows:
         d = dict(zip(cols, r))
@@ -2047,8 +2058,22 @@ _CAMPOS_INMUEBLE = {
     "anunciante": "anunciante", "tipo": "txt", "nro": "txt", "operacion": "txt", "habitaciones": "int",
     "banos": "int", "m2": "int", "precio": "int", "admin_valor": "int",
     "admin_incluida": "bool", "propietario_telefono": "txt", "activo": "bool",
-    "propietario_username": "username",
+    "propietario_username": "username", "descripcion": "descripcion",
 }
+
+DESCRIPCION_MAX = 1000
+
+
+def _descripcion(v):
+    """Texto libre del inmueble; vacío → None; más de 1.000 caracteres → error."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise ValueError("descripcion_debe_ser_texto")
+    v = v.strip()
+    if len(v) > DESCRIPCION_MAX:
+        raise ValueError(f"descripcion_muy_larga:max_{DESCRIPCION_MAX}")
+    return v or None
 
 
 def _username(v):
@@ -2081,7 +2106,8 @@ def _t_ficha_inmueble(args):
             "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, "
             "       i.habitaciones, i.banos, i.m2, i.precio, i.admin_valor, "
             "       i.admin_incluida, i.propietario_telefono, i.activo, "
-            "       i.fuente, i.creado_en, i.es_inmobiliaria, i.propietario_username "
+            "       i.fuente, i.creado_en, i.es_inmobiliaria, i.propietario_username, "
+            "       i.descripcion "
             "  FROM inmuebles_visitante i "
             "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
             " WHERE i.id = %s", (iid,))
@@ -2123,6 +2149,13 @@ def _t_actualizar_inmueble(args):
         if clase == "username":
             set_parts.append("propietario_username = %s")
             params.append(_username(v))
+            continue
+        if clase == "descripcion":
+            try:
+                params.append(_descripcion(v))
+            except ValueError as e:
+                return {"error": str(e)}
+            set_parts.append("descripcion = %s")
             continue
         if clase == "int":
             try:
