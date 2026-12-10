@@ -1,7 +1,4 @@
 """Fase 0, paso 0.5: crons de propietarios separados de los del bot QR."""
-import os
-import subprocess
-import sys
 
 
 class _SchedFalso:
@@ -13,14 +10,6 @@ class _SchedFalso:
 
     def start(self):
         pass
-
-
-def test_registrar_jobs_propietarios_son_3():
-    from app import scheduler_propietarios as sp
-    s = _SchedFalso()
-    sp.registrar_jobs(s)
-    assert sorted(s.ids) == ["asistente_borradores", "petra_pipeline_inmuebles",
-                             "reconciliar_bienvenidas"]
 
 
 def _jobs_scheduler_qr(monkeypatch):
@@ -56,18 +45,3 @@ def test_scheduler_qr_nunca_corre_jobs_propietarios(monkeypatch):
     assert "asistente_borradores" not in ids
     assert "petra_control_calidad" in ids
 
-
-def test_propietarios_server_no_carga_scheduler_qr_ni_panel():
-    """En un proceso limpio, propietarios_server no importa los crons del
-    bot QR ni el panel."""
-    env = dict(os.environ)
-    env.pop("DATABASE_URL", None)  # no arrancar scheduler real
-    code = (
-        "import sys; import app.propietarios_server; "
-        "bad=[m for m in ('app.scheduler','app.petra_panel') if m in sys.modules]; "
-        "print(','.join(bad))"
-    )
-    out = subprocess.run([sys.executable, "-c", code], env=env,
-                         capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr[-2000:]
-    assert out.stdout.strip().splitlines()[-1:] in ([], [""]), out.stdout

@@ -856,7 +856,7 @@ def _petra_nudge_viernes_disponibles():
     Pausable con env PETRA_VIERNES_DISPONIBLE_PAUSADO=1.
     """
     try:
-        from app.petra_panel import _flag
+        from app.panel.flags import flag as _flag
         if not _flag("disparador_viernes_propietarios", default=True):
             log.info("[viernes-disp] flag petra_flags.disparador_viernes_propietarios OFF.")
             return
@@ -937,7 +937,7 @@ def _petra_nudge_buscador_seguimiento():
     Pausable con env PETRA_BUSCADOR_FOLLOWUP_PAUSADO=1.
     """
     try:
-        from app.petra_panel import _flag
+        from app.panel.flags import flag as _flag
         if not _flag("disparador_buscador_seguimiento", default=True):
             log.info("[busc-fup] flag petra_flags.disparador_buscador_seguimiento OFF.")
             return
@@ -1024,7 +1024,7 @@ def _petra_nudge_mejora_busqueda():
     Pausable: toggle en el panel o PETRA_MEJORA_BUSQUEDA_PAUSADO=1.
     """
     try:
-        from app.petra_panel import _flag
+        from app.panel.flags import flag as _flag
         if not _flag("disparador_mejora_busqueda", default=True):
             return
     except Exception:

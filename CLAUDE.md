@@ -46,7 +46,7 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 
 ## ⚠ Fase 4: panel y propietarios tienen su propio repo
 
-Desde el 2026-12-03 `petra-panel-prod` despliega desde `fabricio754/petra-panel` y `petra-propietarios-prod` desde `fabricio754/petra-propietarios`. **El código de panel y propietarios que sigue en este repo está muerto**: no se despliega. Cambios de panel/propietarios → PR en su repo. Se borra de acá en el paso 4.4 (ver `docs/plan-separacion-repos.md`).
+Desde el 2026-12-03 `petra-panel-prod` despliega desde `fabricio754/petra-panel` y `petra-propietarios-prod` desde `fabricio754/petra-propietarios`. El código de panel y propietarios se borró de este repo en el paso 4.4 (2026-12-10). Cambios de panel/propietarios → PR en su repo.
 
 Este repo es el **dueño del código común** (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) y de `contrato/interno_v1.json`. Si cambiás algo de eso, copialo a los otros dos repos (cada uno tiene `scripts/comparar_comun.sh`). Ruta interna nueva para el panel: primero acá (contrato + ruta), deploy, después en `petra-panel`.
 
@@ -60,10 +60,7 @@ Fotos, videos y documentos de conjuntos (`qr.petra_conjunto_media`) viven en `fa
 
 ## Arquitectura: servicios en Render
 
-El repo tiene **tres entry points** de Flask:
-- `app/server.py:app` — bot QR (webhooks WhatsApp/Meta, ~20 crons, MCP en `/mcp`).
-- `app/propietarios/server.py:app` — bot propietarios (número Petra vía Kapso, 3 crons).
-- `app/panel_server.py:app` — panel admin (`/panel/petra?token=…` = v1, `/panel/petra/v2?token=…` = v2).
+Este repo tiene un solo entry point de Flask: `app/server.py:app` — bot QR (webhooks WhatsApp/Meta, ~20 crons, MCP en `/mcp`, API interna `/interno/v1`). El bot propietarios y el panel viven en `petra-propietarios` y `petra-panel`.
 
 Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 - `petra-inmuebles-prod` — bot QR. petra-inmuebles.onrender.com. Auto-deploy: after CI checks pass. Pre-deploy: `python -m app.migraciones --predeploy`. **Único que aplica `schema.sql` y migraciones.**
@@ -81,7 +78,7 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 - Roles: el bot QR usa el usuario dueño; `petra_prop`, `petra_panel`, `petra_social` para los demás.
 - Cada servicio elige su rol con env `PETRA_DB_ROL=<rol>`. La clave sale de `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`. Rollback = borrar `PETRA_DB_ROL`.
 - Al arrancar, el bot corre `public.petra_permisos()`: cada rol escribe en su schema y en las tablas de `public`; solo lee lo de otros servicios. Si agregás una tabla nueva a un schema de servicio, los permisos se recalculan en el próximo arranque del bot.
-- Migraciones aplicadas en prod: 001–019. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
+- Migraciones aplicadas en prod: 001–025. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
 - `mensajes` y `meta` están partidas por servicio (014/015). Escribí con `db.tabla_mensajes(conn, tipo)` / `db.tabla_meta(conn, servicio)`. `public.mensajes` es vista de solo lectura (017); `public.meta` ya no existe (018).
 - Etapas del pipeline de propietarios viven en `propietarios.seguimiento` (PK `inmueble_id`); las columnas viejas de `inmuebles_visitante` se borraron (016).
 

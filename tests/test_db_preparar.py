@@ -107,12 +107,3 @@ def test_db_no_importa_bots():
         assert not re.search(rf"^\s*(from|import)\s+app\.{prohibido}\b|import_module\(['\"]app\.{prohibido}",
                              src, re.M), f"db.py no debe importar {prohibido}"
 
-
-def test_asistente_lee_flag_sin_cargar_panel(monkeypatch):
-    from app import asistente
-    from app.panel import flags
-    monkeypatch.setitem(flags._FLAGS_CACHE, "data", {"asistente_borradores": True})
-    monkeypatch.setitem(flags._FLAGS_CACHE, "ts", 1e18)
-    monkeypatch.delitem(sys.modules, "app.petra_panel", raising=False)
-    assert asistente._activo() is True
-    assert "app.petra_panel" not in sys.modules

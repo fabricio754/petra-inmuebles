@@ -22,30 +22,6 @@ def test_app_importa():
     assert app is not None
 
 
-def test_panel_server_importa():
-    """El import de app.panel_server:app (servicio panel) no debe reventar."""
-    from app.panel_server import app as panel_app
-    assert panel_app is not None
-
-
-def test_panel_server_health():
-    """GET / en panel_server devuelve service=petra-panel."""
-    from app.panel_server import app as panel_app
-    client = panel_app.test_client()
-    resp = client.get("/")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert data.get("service") == "petra-panel"
-
-
-def test_panel_server_sin_webhook():
-    """El panel NO debe exponer /webhook (es del bot)."""
-    from app.panel_server import app as panel_app
-    client = panel_app.test_client()
-    resp = client.get("/webhook")
-    # 404 esperado — webhook es del bot, no del panel.
-    assert resp.status_code == 404
-
 
 def test_root_ok():
     """GET / devuelve 200 con el JSON de status."""
@@ -76,49 +52,11 @@ def test_petra_privacidad_renderiza():
     assert b"<html" in resp.data.lower() or b"<!doctype" in resp.data.lower()
 
 
-def test_enable_panel_cero_no_registra_panel():
-    """Con ENABLE_PANEL=0, app.server no debe exponer /panel/petra."""
-    import importlib
-    import sys
-    os.environ["ENABLE_PANEL"] = "0"
-    # Forzar re-import de app.server para que el flag tome efecto.
-    for mod in ("app.server", "app"):
-        if mod in sys.modules:
-            del sys.modules[mod]
-    try:
-        import app.server
-        importlib.reload(app.server)
-        client = app.server.app.test_client()
-        resp = client.get("/panel/petra/v2/activos")
-        assert resp.status_code == 404, (
-            f"Con ENABLE_PANEL=0 el panel sigue respondiendo ({resp.status_code})"
-        )
-    finally:
-        os.environ.pop("ENABLE_PANEL", None)
-        for mod in ("app.server", "app"):
-            if mod in sys.modules:
-                del sys.modules[mod]
-
-
-def test_propietarios_server_importa():
-    """El import de app.propietarios_server:app (servicio Kapso) no debe reventar."""
-    os.environ["PROPIETARIOS_ENABLED"] = "0"
-    os.environ["SCHEDULER_ENABLED"] = "0"
-    try:
-        from app.propietarios_server import app as prop_app
-        assert prop_app is not None
-    finally:
-        os.environ.pop("PROPIETARIOS_ENABLED", None)
-
-
-def test_propietarios_server_health():
-    """GET / en propietarios_server devuelve service=petra-propietarios."""
-    from app.propietarios_server import app as prop_app
-    client = prop_app.test_client()
-    resp = client.get("/")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert data.get("service") == "petra-propietarios"
+def test_bot_qr_no_sirve_el_panel():
+    """El panel vive en petra-panel: el bot QR no expone /panel/petra."""
+    from app.server import app
+    resp = app.test_client().get("/panel/petra/v2/activos")
+    assert resp.status_code == 404
 
 
 def test_bot_qr_no_atiende_kapso():

@@ -348,8 +348,9 @@ schema), `petra-propietarios`, `petra-panel`.
   y `petra-panel-prod` (Settings → Repository) y borrar sus Build Filters.
   Sin servicios nuevos: mismas variables, dominio y webhook de Kapso.
   Rollback = volver a apuntar al repo `petra-inmuebles`.
-- 4.4: una semana después, borrar de `petra-inmuebles` el código de panel y
-  propietarios (y su copia del contrato queda solo para las rutas del bot).
+- ✅ 4.4 (2026-12-10): borrado de `petra-inmuebles` el código de panel y
+  propietarios. El contrato se sigue copiando entero, pero aquí solo se
+  prueban las rutas del bot QR.
 
 ---
 

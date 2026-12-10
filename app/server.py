@@ -40,11 +40,7 @@ from app.petra_match import petra_match_bp
 app.register_blueprint(petra_match_bp)
 from app.petra_core import petra_core_bp
 app.register_blueprint(petra_core_bp)
-# ENABLE_PANEL=0 deja el panel afuera de este servicio (lo sirve petra-panel-prod
-# via app.panel_server). Default=1 para no romper nada en instalaciones existentes.
-if os.environ.get("ENABLE_PANEL", "1") != "0":
-    from app.petra_panel import petra_panel_bp
-    app.register_blueprint(petra_panel_bp)
+# El panel admin vive en el repo petra-panel (servicio petra-panel-prod).
 
 from app.petra_mcp import petra_mcp_bp
 app.register_blueprint(petra_mcp_bp)
