@@ -364,6 +364,9 @@ _TOOLS = [
             "Chips del panel Control de códigos QR (true marca con la fecha "
             "de hoy, false lo borra): inventario_recibido, material_recibido, "
             "qr_instalado (Conectado). "
+            "listo_inm (true/false): marca «Listo para INM», lo mismo que el "
+            "toggle del panel y lo que lee listar_listos_inm; true solo si el "
+            "conjunto tiene barrio, ciudad y direccion. "
             "Viejos, no usar en registros nuevos: envio_videos_conjunto, "
             "envio_inventario_inmueble."
         ),
@@ -389,6 +392,7 @@ _TOOLS = [
                         "inventario_recibido": {"type": "boolean"},
                         "material_recibido": {"type": "boolean"},
                         "qr_instalado": {"type": "boolean"},
+                        "listo_inm": {"type": "boolean"},
                         "notas": {"type": "string"},
                     },
                 },
@@ -760,6 +764,7 @@ _CAMPOS_CONJUNTO = {
     "envio_videos_conjunto", "envio_inventario_inmueble",
     "envio_qr_instalado", "envio_zonas_comunes", "envio_frente_conjunto",
     "notas", "inventario_recibido", "material_recibido", "qr_instalado",
+    "listo_inm",
 }
 
 # Chips del panel (Control de códigos QR): booleano en el MCP, fecha en la DB.
@@ -772,7 +777,13 @@ _CHIPS_CONJUNTO = {
                          "THEN COALESCE(material_recibido_at, NOW()) END",
     "qr_instalado": "qr_instalado = %s, qr_instalado_en = CASE WHEN %s "
                     "THEN COALESCE(CASE WHEN qr_instalado THEN qr_instalado_en END, NOW()) END",
+    # «Listo para INM»: misma columna que /interno/v1/conjuntos/<id>/listo-inm
+    # (marcar = COALESCE(listo_inm_at, NOW()), limpiar = NULL).
+    "listo_inm": "listo_inm_at = CASE WHEN %s THEN COALESCE(listo_inm_at, NOW()) END",
 }
+
+# Para marcar listo_inm=true el conjunto tiene que tener estos datos.
+_REQUISITOS_LISTO_INM = ("barrio", "ciudad", "direccion")
 
 _ESTADOS_VALIDOS = {
     "pendiente", "recolectando", "inscrito", "bienvenida_enviada",
@@ -1781,10 +1792,20 @@ def _t_actualizar_conjunto(args):
         params.append(v)
     with _db._conexion_directa(timeout=10) as conn:
         row = conn.execute(
-            "SELECT id FROM conjuntos_visitante WHERE codigo = %s", (cod,)
+            "SELECT id, barrio, ciudad, direccion FROM conjuntos_visitante "
+            " WHERE codigo = %s FOR UPDATE", (cod,)
         ).fetchone()
         if not row:
             return {"error": f"conjunto_no_encontrado:{cod}"}
+        if campos.get("listo_inm") is True:
+            # Vale lo que queda después de esta misma llamada.
+            actuales = dict(zip(_REQUISITOS_LISTO_INM, row[1:]))
+            faltan = [c for c in _REQUISITOS_LISTO_INM
+                      if not str(campos.get(c, actuales[c]) or "").strip()]
+            if faltan:
+                return {"error": "listo_inm_faltan_datos", "faltan": faltan,
+                        "mensaje": "No se puede marcar Listo para INM: falta "
+                                   + ", ".join(faltan) + " del conjunto."}
         params.append(row[0])
         conn.execute(
             f"UPDATE conjuntos_visitante SET {', '.join(set_parts)} "
