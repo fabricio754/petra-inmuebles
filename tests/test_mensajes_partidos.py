@@ -60,7 +60,7 @@ def test_permisos_mensajes(conn):
     from tests.test_usuarios_servicio import _permite
     conn.execute("SELECT public.petra_permisos()")
     ins_k = (f"INSERT INTO propietarios.mensajes (telefono, direccion, tipo) "
-             f"VALUES ('{TEL}', 'IN', 'kapso_text')")
+             f"VALUES ('{TEL}', 'in', 'kapso_text')")
     ins_q = f"INSERT INTO qr.mensajes (telefono, direccion, tipo) VALUES ('{TEL}', 'in', 'text')"
     assert _permite(conn, "petra_prop", ins_k)
     assert not _permite(conn, "petra_prop", ins_q)
