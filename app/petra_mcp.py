@@ -114,7 +114,12 @@ _TOOLS = [
     {
         "name": "listar_listos_inm",
         "description": ("Conjuntos e inmuebles que Fabricio marcó como listos "
-                        "para Petra Inmobiliaria; los agentes solo trabajan estos."),
+                        "para Petra Inmobiliaria; los agentes solo trabajan estos. "
+                        "Cada conjunto trae inmuebles_mandato_petra (cuántos de sus "
+                        "inmuebles activos tienen mandato Petra) y mandato_petra "
+                        "(true si hay al menos 1). Cada inmueble trae mandato_petra "
+                        "(botón «✓ Petra» del panel; en la DB "
+                        "inmuebles_visitante.gestionado_por_petra). Solo lectura."),
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -406,8 +411,12 @@ _TOOLS = [
             "Devuelve toda la info de un conjunto por código (nombre, "
             "ciudad, barrio, dirección, maps, fecha activación, flags de "
             "envío, notas) + la lista de agentes que tienen asignado ese "
-            "código + sus inmuebles activos (con propietario_telefono y "
-            "propietario_username)."
+            "código + sus inmuebles activos (con propietario_telefono, "
+            "propietario_username y mandato_petra). "
+            "mandato_petra (solo lectura): true si Petra gestiona la venta o el "
+            "arriendo (botón «✓ Petra» del panel; en la DB es "
+            "inmuebles_visitante.gestionado_por_petra). Con mandato, "
+            "propietario_telefono es el del operador de Petra."
         ),
         "inputSchema": {
             "type": "object",
@@ -498,7 +507,9 @@ _TOOLS = [
         "name": "listar_inmuebles",
         "description": (
             "Lista los inmuebles de un conjunto (activos por defecto) con sus datos "
-            "(incluye descripcion) y listo_inm (true si está marcado listo para Petra Inmobiliaria)."
+            "(incluye descripcion y mandato_petra) y listo_inm (true si está marcado "
+            "listo para Petra Inmobiliaria). mandato_petra (solo lectura) = botón "
+            "«✓ Petra» del panel (DB: gestionado_por_petra)."
         ),
         "inputSchema": {
             "type": "object",
@@ -512,8 +523,11 @@ _TOOLS = [
     {
         "name": "ficha_inmueble",
         "description": (
-            "Ficha completa de un inmueble: datos (incluye descripcion), conjunto y su media "
-            "(fotos/videos). codigo_inmueble es 'P' + id, ej. 'P0165' (o el id)."
+            "Ficha completa de un inmueble: datos (incluye descripcion y "
+            "mandato_petra), conjunto y su media "
+            "(fotos/videos). codigo_inmueble es 'P' + id, ej. 'P0165' (o el id). "
+            "mandato_petra (solo lectura): true si Petra gestiona la venta o el "
+            "arriendo (botón «✓ Petra» del panel; DB: gestionado_por_petra)."
         ),
         "inputSchema": {
             "type": "object",
@@ -1084,12 +1098,17 @@ def _t_listar_listos_inm(args):
     """Lo que Fabricio marcó «Listo para INM» (listo_inm_at no NULL)."""
     with _db._conexion_directa(timeout=10) as conn:
         conjuntos = conn.execute(
-            "SELECT codigo, nombre, ciudad, listo_inm_at FROM conjuntos_visitante "
-            " WHERE listo_inm_at IS NOT NULL ORDER BY listo_inm_at DESC, id DESC"
+            "SELECT c.codigo, c.nombre, c.ciudad, c.listo_inm_at, "
+            "       (SELECT count(*) FROM inmuebles_visitante i "
+            "         WHERE i.conjunto_id = c.id AND i.activo "
+            "           AND i.gestionado_por_petra) "
+            "  FROM conjuntos_visitante c "
+            " WHERE c.listo_inm_at IS NOT NULL "
+            " ORDER BY c.listo_inm_at DESC, c.id DESC"
         ).fetchall()
         inmuebles = conn.execute(
             "SELECT i.id, c.codigo, c.nombre, i.tipo, i.nro, i.operacion, i.activo, "
-            "       i.listo_inm_at "
+            "       i.listo_inm_at, COALESCE(i.gestionado_por_petra, FALSE) "
             "  FROM inmuebles_visitante i "
             "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
             " WHERE i.listo_inm_at IS NOT NULL "
@@ -1097,11 +1116,14 @@ def _t_listar_listos_inm(args):
         ).fetchall()
     return {
         "conjuntos": [{"codigo": r[0], "nombre": r[1], "ciudad": r[2] or "",
-                       "listo_inm_at": _iso(r[3])} for r in conjuntos],
+                       "listo_inm_at": _iso(r[3]),
+                       "inmuebles_mandato_petra": r[4],
+                       "mandato_petra": r[4] > 0} for r in conjuntos],
         "inmuebles": [{"codigo_inmueble": _codigo_inmueble(r[0]),
                        "conjunto": {"codigo": r[1], "nombre": r[2]},
                        "tipo": r[3], "nro": r[4], "operacion": r[5],
-                       "activo": bool(r[6]), "listo_inm_at": _iso(r[7])}
+                       "activo": bool(r[6]), "listo_inm_at": _iso(r[7]),
+                       "mandato_petra": bool(r[8])}
                       for r in inmuebles],
         "total_conjuntos": len(conjuntos),
         "total_inmuebles": len(inmuebles),
@@ -1899,7 +1921,7 @@ def _t_ficha_conjunto(args):
         ).fetchall()
         inms = conn.execute(
             "SELECT id, tipo, nro, operacion, precio, propietario_telefono, "
-            "       propietario_username "
+            "       propietario_username, COALESCE(gestionado_por_petra, FALSE) "
             "  FROM inmuebles_visitante WHERE conjunto_id = %s AND activo "
             " ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     return {
@@ -1928,7 +1950,7 @@ def _t_ficha_conjunto(args):
         "inmuebles": [
             {"codigo_inmueble": _codigo_inmueble(i[0]), "tipo": i[1], "nro": i[2],
              "operacion": i[3], "precio": i[4], "propietario_telefono": i[5],
-             "propietario_username": i[6]}
+             "propietario_username": i[6], "mandato_petra": bool(i[7])}
             for i in inms
         ],
     }
@@ -2026,14 +2048,14 @@ def _t_listar_inmuebles(args):
             "SELECT id, tipo, nro, operacion, habitaciones, banos, m2, precio, "
             "       admin_valor, admin_incluida, propietario_telefono, activo, creado_en, "
             "       es_inmobiliaria, listo_inm_at IS NOT NULL, propietario_username, "
-            "       descripcion "
+            "       descripcion, COALESCE(gestionado_por_petra, FALSE) "
             "  FROM inmuebles_visitante WHERE conjunto_id = %s "
             + ("" if args.get("incluir_inactivos") else "AND activo ")
             + "ORDER BY creado_en DESC LIMIT 200", (row[0],)).fetchall()
     cols = ("id", "tipo", "nro", "operacion", "habitaciones", "banos", "m2",
             "precio", "admin_valor", "admin_incluida", "propietario_telefono",
             "activo", "creado_en", "es_inmobiliaria", "listo_inm",
-            "propietario_username", "descripcion")
+            "propietario_username", "descripcion", "mandato_petra")
     out = []
     for r in rows:
         d = dict(zip(cols, r))
@@ -2107,7 +2129,8 @@ def _t_ficha_inmueble(args):
             "       i.habitaciones, i.banos, i.m2, i.precio, i.admin_valor, "
             "       i.admin_incluida, i.propietario_telefono, i.activo, "
             "       i.fuente, i.creado_en, i.es_inmobiliaria, i.propietario_username, "
-            "       i.descripcion "
+            "       i.descripcion, "
+            "       COALESCE(i.gestionado_por_petra, FALSE) AS mandato_petra "
             "  FROM inmuebles_visitante i "
             "  JOIN conjuntos_visitante c ON c.id = i.conjunto_id "
             " WHERE i.id = %s", (iid,))
