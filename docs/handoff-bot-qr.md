@@ -21,22 +21,20 @@ inmuebles, envía templates, y agenda visitas.
 
 ## Lo que **no** corre acá
 
-Desde diciembre 2026 los siguientes dejaron de vivir en este servicio:
+- **Panel admin** → repo `fabricio754/petra-panel`, servicio `petra-panel-prod`.
+- **Bot propietarios / Kapso** (`/webhook/kapso` + sus 3 crons) → repo `fabricio754/petra-propietarios`, servicio `petra-propietarios-prod`.
 
-- **Panel admin** (`/panel/petra/*`) → vive en `petra-panel-prod` con `app.panel_server:app`. En `app.server` está gateado por `ENABLE_PANEL=0`.
-- **Bot Petra / Kapso** (`/webhook/kapso` + 3 crons: `_reconciliar_bienvenidas`, `_petra_pipeline_inmuebles_avanzar`, `_asistente_tick`) → vive en `petra-propietarios-prod` con `app.propietarios_server:app`. Gateado por `PROPIETARIOS_ENABLED=0`.
-
-Esto significa: **no edites `app.panel_server` ni `app.propietarios_server`
-desde acá** salvo coordinación explícita con los otros agentes. Los módulos
-compartidos (`app/db.py`, `app/scheduler.py`, `app/petra_kapso.py`,
-`app/petra_panel.py`, etc.) sí los tocás, pero con cuidado: cambios en
-código compartido afectan a los 3 servicios.
+Su código **ya no está en este repo** (se borró en el paso 4.4, 2026-12-10).
+Cambios de panel o propietarios → PR en su repo. En `.importlinter` queda
+un solo candado (`db-base`, lo valida pytest): el código común (`db`,
+`panel.flags`, `petra_wa`, `interno`, `observabilidad`, `kapso_config`) no
+puede importar código del bot.
 
 ## Scheduler — los ~20 crons del bot QR
 
-Definidos en `app/scheduler.py:iniciar()`. Corren solo si
-`SCHEDULER_ENABLED=1` y `MODO_STAGING!=1`. La lista (ver el archivo para
-detalles y cadencias):
+Definidos en `app/scheduler.py:iniciar()`. Arrancan si hay `DATABASE_URL`
+y **no** está `MODO_STAGING=1` (`SCHEDULER_ENABLED` no existe en el código).
+La lista (ver el archivo para detalles y cadencias):
 
 | Función | Cadencia | Qué hace |
 |---|---|---|
@@ -61,54 +59,60 @@ detalles y cadencias):
 | `_petra_recordatorios_automaticos` | interval | Recordatorios misc |
 | `_petra_chequear_alertas_metricas` | interval | Alertas de métricas |
 
-Los 3 crons Kapso (`_reconciliar_bienvenidas`, `_petra_pipeline_inmuebles_avanzar`, `_asistente_tick`) están en `scheduler.py` pero wrapeados con `PROPIETARIOS_ENABLED`, así que acá **no corren**.
+Los 3 crons de Kapso (`_reconciliar_bienvenidas`, `_petra_pipeline_inmuebles_avanzar`,
+`_asistente_tick`) **no están en este repo**: viven en `petra-propietarios`.
 
 ## Integraciones externas
 
-- **Meta WhatsApp Cloud API** (directa, sin Kapso) — `app/petra_wa.py:_post()` hace POST con Bearer token a `graph.facebook.com/v{version}/{phone_id}/messages`. Env vars: `WA_TOKEN`, `WA_PHONE_ID`, `WA_API_VERSION`.
+- **Meta WhatsApp Cloud API** (directa, sin Kapso) — `app/whatsapp.py` y `app/petra_wa.py:_post()` hacen POST a `graph.facebook.com/{META_GRAPH_VERSION}/{phone_id}/messages`. Env: `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID`, `META_VERIFY_TOKEN`, `WA_PILOT_PHONE_ID(S)`, `WA_PILOT_TOKEN` (ver `render.yaml`).
 - **Postgres** — `petra-db-prod`, pool en `app/db.py`. **La misma DB es compartida con los otros 2 servicios.**
 - **Playwright** — usado para generar screenshots de inmuebles.
 - **Sentry** — opt-in vía `SENTRY_DSN`.
-- **GitHub raw** — `/petra-media/*` proxy a `fabricio754/petra-videos` para servir media a plantillas.
+- **Media Soy Petra** — `/petra-media/*` proxy a `fabricio754/petra-videos`.
+- **Media Petra Inmobiliaria** — `/inm-media/*` proxy con token al repo privado `fabricio754/petra-inm` (código `app/media_inm.py`, env `INM_MEDIA_TOKEN`, `INM_MEDIA_REPO`, `INM_MEDIA_BRANCH`). Subidas solo a petra-inm; nunca subir material INM a petra-videos. Detalle en `CLAUDE.md`.
+- **API interna** `/interno/v1/*` — la usa el panel (Bearer `PETRA_INTERNO_TOKEN`, contrato `contrato/interno_v1.json`).
+- **MCP** en `/mcp` (`app/petra_mcp.py`).
 
 ## Env vars críticas
 
-Vienen del env group `petra-shared-secrets` + las propias del servicio:
+Vienen del env group `petra-shared-secrets` + las propias del servicio
+(lista completa en el dashboard de Render y en `render.yaml`). Las cambia
+Fabricio; claves y tokens nunca pasan por el chat.
 
-- `DATABASE_URL`, `WA_TOKEN`, `WA_PHONE_ID`, `PANEL_TOKEN`, `ANTHROPIC_API_KEY`, `KAPSO_API_KEY`, `SENTRY_DSN`, etc. (ver env group en dashboard Render).
-- Flags de split: `ENABLE_PANEL=0`, `PROPIETARIOS_ENABLED=0`, `SCHEDULER_ENABLED=1`, `MODO_STAGING=0`.
+- `DATABASE_URL`, `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID`, `PANEL_TOKEN`, `PETRA_INTERNO_TOKEN`, `ANTHROPIC_API_KEY`, `INM_MEDIA_TOKEN`, `SENTRY_DSN`.
+- `APLICAR_SCHEMA` (default `1`): este servicio es el **único** que aplica `schema.sql` y migraciones.
+- `MODO_STAGING` debe estar vacío o `0` en prod.
 
-## Código — qué vive acá (y qué no)
+## Código — qué es de este agente
 
-Todo el repo `fabricio754/petra-inmuebles` es compartido por los 3
-servicios Python. Para este agente, los módulos "suyos" son:
-
-- `app/server.py` — Flask app (tu entry point).
-- `app/petra_wa.py` — cliente Meta WhatsApp directo.
+- `app/server.py` — Flask app (entry point): webhook Meta, `/petra-media`, `/inm-media`, `/interno/v1`, `/mcp`.
 - `app/petra.py`, `app/petra_core.py`, `app/petra_router.py`, `app/petra_match.py`, `app/petra_mcp.py` — lógica del bot QR.
 - `app/petra_agents/`, `app/petra_visitante/` — agentes de conversación.
 - `app/webhook_worker.py` — spool de mensajes entrantes.
-- `app/asistente.py` (parcial) — el bot QR no lo usa directo; lo corre el servicio propietarios.
-- `app/scheduler.py` — todos los crons listados arriba.
-- `app/tools.py`, `app/metricas.py` — rutas `/tools`, métricas.
-- `app/db.py`, `app/schema.sql` — DB (compartido, leer con cuidado la nota del CLAUDE.md sobre schema.sql).
+- `app/whatsapp.py` — cliente Meta.
+- `app/scheduler.py` — los 20 crons de arriba.
+- `app/tools.py`, `app/metricas.py`, `app/media_inm.py`, `app/media_video.py`.
+- `app/evals/`, `app/evals_e2e/` — evals (el check `evals` bloquea el merge).
 
-**No tocar sin coordinar con los otros agentes:**
-- `app/panel_server.py` (es de `petra-panel-prod`).
-- `app/propietarios_server.py` (es de `petra-propietarios-prod`).
-- `app/petra_kapso.py` (lo usa el servicio propietarios).
-- `app/petra_panel.py` (lo usa el panel; es el monstruo de 11,544 líneas).
+**Código común (este repo es el dueño, pero lo usan los 3 servicios):**
+`app/db.py`, `app/schema.sql`, `app/migraciones/`, `app/interno.py`,
+`app/observabilidad.py`, `app/kapso_config.py`, `app/panel/flags.py`,
+`app/petra_wa.py` y `contrato/interno_v1.json`.
+Si cambiás algo de eso, copialo a `petra-panel` y `petra-propietarios`
+(cada uno tiene `scripts/comparar_comun.sh`). Cambios de schema nuevos →
+`app/migraciones/NNN_descripcion.sql`, nunca editando migraciones aplicadas.
 
 ## Deploy y rollback
 
-- Push a `main` dispara deploy si CI (`evals` + `pytest`) pasa. `evals` es el único check bloqueante.
+- Merge a `main` (solo por PR, push directo bloqueado) dispara deploy cuando pasa CI. `evals` es el único check bloqueante.
+- Pre-deploy: `python -m app.migraciones --predeploy` (si una migración falla, Render no publica).
 - Rollback: Dashboard Render → `petra-inmuebles-prod` → Deploys → "Rollback to this deploy" en el último Live bueno. ~30s.
 - Rollback **no limpia** cambios de DB. Para eso: Point-in-Time Recovery de Postgres (ventana 3 días).
 
 ## Reglas de oro
 
 - Nada entra a `main` sin OK explícito de Fabricio.
-- El bot principal (Petra +573001278631 / nuevo +573001301331) **no se toca** y no debe aparecer en tests ni whitelists — y de todas formas vive en el otro servicio ahora.
+- El bot principal (Petra +573001278631 / nuevo +573001301331) **no se toca** y no debe aparecer en tests ni whitelists.
 - Ramas: `claude/<descriptivo>`. PR contra `main`. CI verde obligatorio.
 - Explicaciones breves en español simple a Fabricio.
 - Nunca pedir tokens/contraseñas/llaves por chat — usar env group Render o `request_credential`.
