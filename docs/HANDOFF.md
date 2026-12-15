@@ -124,8 +124,8 @@ Para mí (cuando Fabricio diga):
 Propuesta: React Native + Expo (un código para iOS y Android), repo nuevo `petra-agentes`
 (`movil/` + `api/`), servicio Render nuevo `petra-agentes-api`, misma DB con schema y rol propios,
 videos en R2/S3. Validación en el teléfono (giroscopio 360, QR, nitidez, toma única) + revisión IA
-en servidor con las reglas del Registrador (doc Claude AzziEurrEE6CTXvCMsY7nt de la cuenta vieja:
-**copiarlo antes de cerrar la cuenta**).
+en servidor con las reglas del Registrador (copia del doc en `docs/registrador.md`; el Registrador
+ya corre en la cuenta Ultra como tarea «SP Registrador»).
 Decisiones pendientes de Fabricio: número para el OTP (nunca el bot principal), almacenamiento,
 rechazo automático vs. marcar, crédito API.
 
