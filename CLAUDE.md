@@ -84,7 +84,7 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 
 ## Panel aislado (Fase 2)
 
-El panel no importa código del bot QR ni de propietarios (contrato `panel-aislado` en `.importlinter`, lo valida pytest). Para leer config o hacer acciones del bot usa la API interna `/interno/v1/*` (`app/interno.py:llamar`, Bearer `PETRA_INTERNO_TOKEN`; en el panel `_qr_api` / `_qr_ok`). Cambios que tocan bot + panel van en dos PR: primero la API en el bot (esperar que esté live), después el panel. Los evals también corren en el bot (`/interno/v1/evals*`).
+El panel no importa código del bot QR (vive en su propio repo, `petra-panel`). Para leer config o hacer acciones del bot usa la API interna `/interno/v1/*` (`app/interno.py:llamar`, Bearer `PETRA_INTERNO_TOKEN`; en el panel `_qr_api` / `_qr_ok`). Cambios que tocan bot + panel van en dos PR: primero la API en el bot (esperar que esté live), después el panel. Los evals también corren en el bot (`/interno/v1/evals*`).
 
 **Observabilidad (Fase 3.2):** `app/observabilidad.py`. Cada request tiene `X-Request-ID` y `interno.llamar` lo propaga: para seguir una acción del panel en el bot, buscá `rid=<id>` en los logs. Sentry se activa con la env `SENTRY_DSN` (la pone Fabricio).
 
@@ -95,7 +95,7 @@ Dominios: todo cuelga de `soypetra.com` (DNS en Squarespace Domains).
 
 ## Scheduler
 
-Los crons del bot QR (`app/scheduler.py`) corren en `petra-inmuebles-prod`; los de propietarios (`app/propietarios/scheduler.py`) solo en `petra-propietarios-prod` (el bot QR no los importa: contrato `qr-aislado`). Ya no hay staging, así que no hay que preocuparse por doble-firing.
+Los crons del bot QR (`app/scheduler.py`) corren en `petra-inmuebles-prod`; los de propietarios (`app/propietarios/scheduler.py`) solo en `petra-propietarios-prod` (su código vive en el repo `petra-propietarios`, no en este). Ya no hay staging, así que no hay que preocuparse por doble-firing.
 
 Si alguna vez resucitamos staging (ver sección de abajo), **asegurarse** de que:
 - `MODO_STAGING=1` en staging para que no dispare crons (es lo que leen `app/scheduler.py` y `app/propietarios/scheduler.py`; `SCHEDULER_ENABLED` no existe en el código).
@@ -144,11 +144,13 @@ Antes de hacerlo, preguntate si no alcanza con tests + CI + rollback. La respues
 El código está medio modularizado. Objetivo: una carpeta por bot + una
 por panel. Extracción incremental, un PR por pedazo.
 
-**Servicio propietarios (`app/propietarios/`)** — ya extraído (fase 0, 0.6):
-`server.py` (entry point), `scheduler.py` (3 crons Kapso), `petra_kapso.py`, `asistente.py`.
-Los nombres viejos (`app.petra_kapso`, `app.asistente`, `app.scheduler_propietarios`,
-`app.propietarios_server`) son alias del mismo módulo. No puede importar nada del bot QR
-ni del panel: lo valida `.importlinter` en pytest.
+**Servicio propietarios** — vive en el repo `petra-propietarios` (se borró de acá en
+el paso 4.4, 2026-12-10).
+
+**Candado de imports:** `.importlinter` tiene un solo contrato, `db-base` (lo valida
+pytest): el código común (`db`, `panel.flags`, `petra_wa`, `interno`, `observabilidad`,
+`kapso_config`) no puede importar código del bot (`server`, `scheduler`, `petra_core`,
+`petra_agents`, `petra_visitante`, `whatsapp`).
 
 **Módulos planos (en `app/`):**
 - `server.py` — Flask app, registra blueprints.
