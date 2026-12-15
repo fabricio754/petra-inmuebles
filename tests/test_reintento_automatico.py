@@ -54,3 +54,22 @@ def test_flag_arranca_apagado_y_no_se_pisa(conn):
     finally:
         conn.execute("UPDATE panel.petra_flags SET activo = FALSE "
                      "WHERE nombre = 'reintento_automatico'")
+
+
+def test_permisos_por_servicio(conn):
+    """petra_prop escribe (job de reintento); petra_panel solo lee (lo muestra)."""
+    _aplicar(conn)
+    for rol in ("petra_prop", "petra_panel"):
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,)).fetchone():
+            pytest.skip(f"rol {rol} no existe")
+    conn.execute("SELECT public.petra_permisos()")
+
+    def puede(rol, priv):
+        return conn.execute(
+            "SELECT has_table_privilege(%s, 'propietarios.envios_contenido', %s)",
+            (rol, priv)).fetchone()[0]
+
+    for priv in ("SELECT", "INSERT", "UPDATE"):
+        assert puede("petra_prop", priv), f"petra_prop sin {priv}"
+    assert puede("petra_panel", "SELECT")
+    assert not puede("petra_panel", "INSERT")
