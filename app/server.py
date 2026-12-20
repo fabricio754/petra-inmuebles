@@ -132,6 +132,72 @@ def inm_media(ruta):
                     headers=headers, direct_passthrough=True)
 
 
+_R2_LINKS = {}  # bandeja_id -> (url firmada, vence epoch)
+
+
+def _link_r2(bandeja_id):
+    """URL firmada de R2 para un archivo de la bandeja del panel. La pide a
+    /interno/v1/videos/<id>/archivo y la guarda hasta 5 min antes de vencer."""
+    import time as _time
+    from app import interno
+    url, vence = _R2_LINKS.get(bandeja_id, (None, 0))
+    if url and vence > _time.time():
+        return url
+    r = interno.llamar("panel", f"/videos/{bandeja_id}/archivo", metodo="GET",
+                       origen="qr-inm-r2")
+    url = r.get("url")
+    if not url:
+        return None
+    seg = int(r.get("vence_seg") or 3600)
+    _R2_LINKS[bandeja_id] = (url, _time.time() + max(seg - 300, 60))
+    return url
+
+
+@app.get("/inm-r2/<int:bandeja_id>")
+def inm_r2(bandeja_id):
+    """Sirve un archivo de la bandeja de videos del panel (R2) que El
+    Registrador registró con agregar_media(bandeja_id). Solo los registrados
+    en qr.petra_conjunto_media; con Range, igual que /inm-media."""
+    from flask import Response, abort
+    import requests as _rq
+    from app import db as _dbm, interno
+    from app.petra_mcp import url_r2
+    with _dbm._conexion_directa(timeout=10) as conn:
+        row = conn.execute("SELECT mime FROM qr.petra_conjunto_media WHERE url = %s "
+                           "LIMIT 1", (url_r2(bandeja_id),)).fetchone()
+    if not row:
+        abort(404)
+    try:
+        link = _link_r2(bandeja_id)
+    except interno.ErrorInterno as e:
+        log.warning("[inm-r2] %s: el panel no dio el link (%s)", bandeja_id, e)
+        abort(404 if e.status == 404 else 502)
+    if not link:
+        abort(502)
+    extra = {"Range": request.headers["Range"]} if request.headers.get("Range") else {}
+    try:
+        r = _rq.get(link, headers=extra, stream=True, timeout=30)
+    except _rq.RequestException as e:
+        log.warning("[inm-r2] %s: R2 no responde (%s)", bandeja_id, type(e).__name__)
+        abort(502)
+    if r.status_code not in (200, 206):
+        r.close()
+        if r.status_code == 403:
+            _R2_LINKS.pop(bandeja_id, None)  # link vencido: el próximo pide otro
+        abort(416 if r.status_code == 416 else 502)
+    headers = {
+        "Content-Type": row[0] or r.headers.get("Content-Type") or "application/octet-stream",
+        "Cache-Control": "public, max-age=86400",
+        "Access-Control-Allow-Origin": "*",
+        "Accept-Ranges": "bytes",
+    }
+    for h in ("Content-Length", "Content-Range"):
+        if r.headers.get(h):
+            headers[h] = r.headers[h]
+    return Response(r.iter_content(256 * 1024), status=r.status_code,
+                    headers=headers, direct_passthrough=True)
+
+
 # /webhook/kapso vive solo en petra-propietarios-prod (app/propietarios/server.py).
 # Aquí no está la ruta: una URL vieja de Kapso recibe 404.
 

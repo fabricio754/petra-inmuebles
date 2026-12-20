@@ -31,6 +31,8 @@ _SERVICIOS = {
            "https://petra-inmuebles.onrender.com"),
     "propietarios": ("PETRA_PROPIETARIOS_URL", "http://petra-propietarios-prod:10000",
                      "https://petra-propietarios-prod.onrender.com"),
+    "panel": ("PETRA_PANEL_URL", "http://petra-panel-prod:10000",
+              "https://panel.soypetra.com"),
 }
 
 

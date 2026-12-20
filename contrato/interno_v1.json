@@ -1,6 +1,36 @@
 {
- "_nota": "Rutas /interno/v1 que usa el panel. Copia idéntica en petra-inmuebles, petra-propietarios y petra-panel. Para una ruta nueva: agregala primero en el repo que la sirve (su test verifica que exista), deployá, y después en petra-panel.",
+ "_nota": "Rutas /interno/v1 que usa el panel. Copia idéntica en petra-inmuebles, petra-propietarios y petra-panel. Para una ruta nueva: agregala primero en el repo que la sirve (su test verifica que exista), deployá, y después en petra-panel. Las de servicio \"panel\" las sirve el panel y las usa el MCP del bot QR (bandeja de videos).",
  "rutas": [
+  {
+   "servicio": "panel",
+   "metodo": "GET",
+   "ruta": "/videos/1"
+  },
+  {
+   "servicio": "panel",
+   "metodo": "GET",
+   "ruta": "/videos/1/archivo"
+  },
+  {
+   "servicio": "panel",
+   "metodo": "GET",
+   "ruta": "/videos/pendientes"
+  },
+  {
+   "servicio": "panel",
+   "metodo": "POST",
+   "ruta": "/videos/1/estado"
+  },
+  {
+   "servicio": "panel",
+   "metodo": "POST",
+   "ruta": "/videos/1/feedback"
+  },
+  {
+   "servicio": "panel",
+   "metodo": "POST",
+   "ruta": "/videos/1/feedback/1"
+  },
   {
    "servicio": "propietarios",
    "metodo": "POST",

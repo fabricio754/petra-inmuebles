@@ -215,7 +215,10 @@ _TOOLS = [
             "hasta 10 MB: por ejemplo un recorte de foto. O, si el archivo ya "
             "está en el repo petra-inm (git push a una rama claude/*), pasar "
             "rama + ruta_repo (hasta 10 MB): el servidor lo copia a la media. "
-            "La respuesta trae url_guardada (/inm-media/...)."
+            "La respuesta trae url_guardada (/inm-media/...). Para un "
+            "archivo de la bandeja del panel (R2) pasar bandeja_id (y "
+            "r2_clave para confirmar): no se copia, la media apunta al "
+            "archivo en R2 y la url_guardada es /inm-r2/<bandeja_id>."
         ),
         "inputSchema": {
             "type": "object",
@@ -243,6 +246,13 @@ _TOOLS = [
                 "ruta_repo": {"type": "string",
                               "description": "Con rama: ruta del archivo en esa rama, "
                                              "ej. 'recortes/1024/foto1.jpg'. Sin '..'."},
+                "bandeja_id": {"type": "integer",
+                               "description": "Alternativa a url: id del archivo en la "
+                                              "bandeja del panel (bandeja_pendientes). "
+                                              "No se copia: queda apuntando a R2."},
+                "r2_clave": {"type": "string",
+                             "description": "Con bandeja_id: la r2_clave que trae la "
+                                            "bandeja; si no coincide, no se guarda."},
                 "tipo": {
                     "type": "string",
                     "description": (
@@ -261,6 +271,77 @@ _TOOLS = [
                 "nota": {"type": "string", "description": "Descripción corta."},
             },
             "required": ["codigo_conjunto"],
+        },
+    },
+    {
+        "name": "bandeja_pendientes",
+        "description": (
+            "Videos/fotos que las agentes mandaron por el panel y nadie ha "
+            "revisado (estado 'recibido'), del más viejo al más nuevo. Cada "
+            "uno trae id, tipo (zonas_comunes | inventario), agente, conjunto, "
+            "inmueble_codigo, nombre, mime, tamano, r2_clave y feedback."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "bandeja_archivo",
+        "description": (
+            "Link firmado (dura 1 h) para descargar un archivo de la bandeja. "
+            "Si todavía no terminó de subir responde error 409: reintentar "
+            "más tarde."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer", "description": "id de la bandeja."}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "bandeja_feedback",
+        "description": (
+            "Agrega un comentario a un archivo de la bandeja. Por defecto "
+            "visible=false: la agente no lo ve hasta que se apruebe con "
+            "bandeja_feedback_cambiar(visible=true). Devuelve el indice del "
+            "comentario."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "texto": {"type": "string"},
+                "tipo": {"type": "string", "description": "Tipo de comentario (lo define el panel)."},
+                "visible": {"type": "boolean", "description": "Default false."},
+            },
+            "required": ["id", "texto"],
+        },
+    },
+    {
+        "name": "bandeja_feedback_cambiar",
+        "description": (
+            "Aprueba, oculta o corrige un comentario ya hecho: visible=true "
+            "lo muestra a la agente, visible=false lo oculta, texto lo cambia."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "indice": {"type": "integer"},
+                "visible": {"type": "boolean"},
+                "texto": {"type": "string"},
+            },
+            "required": ["id", "indice"],
+        },
+    },
+    {
+        "name": "bandeja_estado",
+        "description": "Marca un archivo de la bandeja como 'revisado' (o lo devuelve a 'recibido').",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "estado": {"type": "string", "enum": ["revisado", "recibido"]},
+            },
+            "required": ["id", "estado"],
         },
     },
     {
@@ -1365,10 +1446,15 @@ def _t_agregar_media(args):
     nota = (args.get("nota") or "").strip()
     if not cod_conj:
         return {"error": "falta codigo_conjunto"}
+    bandeja_id = args.get("bandeja_id")
+    r2_clave = (args.get("r2_clave") or "").strip()
+    if r2_clave and bandeja_id in (None, ""):
+        return {"error": "r2_clave va con bandeja_id (el id de bandeja_pendientes)"}
     if bool(rama) != bool(ruta_repo):
         return {"error": "rama y ruta_repo van juntos"}
-    if [bool(url), bool(b64), bool(rama)].count(True) != 1:
-        return {"error": "mandar url, contenido_base64 o rama + ruta_repo (uno solo)"}
+    if [bool(url), bool(b64), bool(rama), bandeja_id not in (None, "")].count(True) != 1:
+        return {"error": "mandar url, contenido_base64, rama + ruta_repo o "
+                         "bandeja_id (uno solo)"}
     if tipo not in _TIPOS_MEDIA_VALIDOS:
         return {"error": f"tipo_invalido:{tipo}",
                 "validos": sorted(_TIPOS_MEDIA_VALIDOS)}
@@ -1393,6 +1479,11 @@ def _t_agregar_media(args):
                     inmueble_id = row_i[0]
             except Exception:
                 pass
+
+    # 2a) Archivo de la bandeja del panel (R2): no se copia, solo se registra.
+    if bandeja_id not in (None, ""):
+        return _media_desde_r2(bandeja_id, r2_clave, conjunto_id, inmueble_id,
+                               cod_conj, cod_inm, tipo, nota)
 
     # 2) Archivo a disco (no a memoria: un video grande tumbaba el bot).
     carpeta = mv.carpeta_temporal()
@@ -2583,6 +2674,123 @@ def _t_anular_incentivo(args):
     return {"ok": True, "incentivo_id": iid, "anulado": not args.get("deshacer"),
             "motivo": None if args.get("deshacer") else motivo}
 
+# ---------------------------------------------------------------------------
+# Bandeja de videos del panel (/interno/v1/videos/* de petra-panel)
+# ---------------------------------------------------------------------------
+
+def _panel(ruta, datos=None, metodo="POST"):
+    """Llama la API interna del panel. Errores → {"error": ...} (no excepción)."""
+    from app import interno
+    try:
+        return interno.llamar("panel", ruta, datos, metodo=metodo, origen="qr-mcp")
+    except interno.ErrorInterno as e:
+        out = {"error": str(e)}
+        if e.status:
+            out["status"] = e.status
+        if isinstance(e.cuerpo, dict):
+            out["detalle"] = e.cuerpo
+        return out
+
+
+def _id_bandeja(args, campo="id"):
+    try:
+        v = int(args.get(campo))
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def _t_bandeja_pendientes(args):
+    return _panel("/videos/pendientes", metodo="GET")
+
+
+def _t_bandeja_archivo(args):
+    vid = _id_bandeja(args)
+    if not vid:
+        return {"error": "falta id"}
+    return _panel(f"/videos/{vid}/archivo", metodo="GET")
+
+
+def _t_bandeja_feedback(args):
+    vid = _id_bandeja(args)
+    texto = (args.get("texto") or "").strip()
+    if not vid or not texto:
+        return {"error": "faltan id y texto"}
+    datos = {"texto": texto, "visible": args.get("visible") is True}
+    if (args.get("tipo") or "").strip():
+        datos["tipo"] = args["tipo"].strip()
+    return _panel(f"/videos/{vid}/feedback", datos)
+
+
+def _t_bandeja_feedback_cambiar(args):
+    vid = _id_bandeja(args)
+    try:
+        indice = int(args.get("indice"))
+    except (TypeError, ValueError):
+        indice = None
+    if not vid or indice is None or indice < 0:
+        return {"error": "faltan id e indice"}
+    datos = {}
+    if isinstance(args.get("visible"), bool):
+        datos["visible"] = args["visible"]
+    if (args.get("texto") or "").strip():
+        datos["texto"] = args["texto"].strip()
+    if not datos:
+        return {"error": "mandar visible y/o texto"}
+    return _panel(f"/videos/{vid}/feedback/{indice}", datos)
+
+
+def _t_bandeja_estado(args):
+    vid = _id_bandeja(args)
+    estado = (args.get("estado") or "").strip()
+    if not vid or estado not in ("revisado", "recibido"):
+        return {"error": "faltan id y estado (revisado | recibido)"}
+    return _panel(f"/videos/{vid}/estado", {"estado": estado})
+
+
+def url_r2(bandeja_id):
+    """URL pública con la que el bot sirve un archivo de R2 (ver server.py)."""
+    from app import media_inm
+    return f"{media_inm.base_publica()}/inm-r2/{int(bandeja_id)}"
+
+
+def _media_desde_r2(bandeja_id, r2_clave, conjunto_id, inmueble_id, cod_conj,
+                    cod_inm, tipo, nota):
+    """Registra en qr.petra_conjunto_media un archivo que vive en R2 (bandeja
+    del panel). No lo copia a petra-inm: la url es /inm-r2/<id>."""
+    try:
+        vid = int(bandeja_id)
+    except (TypeError, ValueError):
+        return {"error": "bandeja_id invalido"}
+    info = _panel(f"/videos/{vid}", metodo="GET")
+    if info.get("error"):
+        return info
+    clave = (info.get("r2_clave") or "").strip()
+    if not clave:
+        return {"error": "la bandeja no tiene r2_clave (¿no terminó de subir?)",
+                "bandeja_id": vid}
+    if r2_clave and r2_clave != clave:
+        return {"error": "r2_clave_no_coincide", "bandeja_id": vid}
+    url = url_r2(vid)
+    mime = (info.get("mime") or "").split(";")[0].strip().lower() or None
+    try:
+        tam = int(info["tamano"]) if info.get("tamano") is not None else None
+    except (TypeError, ValueError):
+        tam = None
+    with _db._conexion_directa(timeout=10) as conn:
+        media_id = conn.execute(
+            "INSERT INTO qr.petra_conjunto_media "
+            "  (conjunto_id, inmueble_id, tipo, url, mime, tamano_bytes, "
+            "   nota, source_url, subido_por) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+            (conjunto_id, inmueble_id, tipo, url, mime, tam, nota or None,
+             f"r2:{clave}"[:1024], "delmar_via_mcp")).fetchone()[0]
+        conn.commit()
+    log.info("[mcp] agregar_media r2 bandeja=%s conjunto=%s media=%s", vid, cod_conj, media_id)
+    return {"ok": True, "id": media_id, "url_guardada": url, "tipo": tipo,
+            "codigo_conjunto": cod_conj, "codigo_inmueble": cod_inm or None,
+            "mime": mime, "tamano_bytes": tam, "origen": "r2", "bandeja_id": vid}
+
 
 _TOOL_FNS = {
     "listar_listos_inm": _t_listar_listos_inm,
@@ -2619,6 +2827,11 @@ _TOOL_FNS = {
     "borrar_inmueble": _t_borrar_inmueble,
     "eliminar_conjunto": _t_eliminar_conjunto,
     "mover_inmueble": _t_mover_inmueble,
+    "bandeja_pendientes": _t_bandeja_pendientes,
+    "bandeja_archivo": _t_bandeja_archivo,
+    "bandeja_feedback": _t_bandeja_feedback,
+    "bandeja_feedback_cambiar": _t_bandeja_feedback_cambiar,
+    "bandeja_estado": _t_bandeja_estado,
 }
 
 
