@@ -55,19 +55,19 @@ def _llamar(c, tool, args):
 
 def test_herramientas_llaman_las_rutas_del_contrato(c, llamadas):
     _llamar(c, "bandeja_pendientes", {})
-    _llamar(c, "bandeja_archivo", {"id": 7})
-    _llamar(c, "bandeja_feedback", {"id": 7, "texto": "Falta la piscina", "tipo": "falta"})
-    _llamar(c, "bandeja_feedback_cambiar", {"id": 7, "indice": 0, "visible": True})
-    _llamar(c, "bandeja_feedback_cambiar", {"id": 7, "indice": 1, "texto": "otro"})
-    _llamar(c, "bandeja_estado", {"id": 7, "estado": "revisado"})
+    _llamar(c, "bandeja_archivo", {"id": "20261220214346-68894c"})
+    _llamar(c, "bandeja_feedback", {"id": "20261220214346-68894c", "texto": "Falta la piscina", "tipo": "falta"})
+    _llamar(c, "bandeja_feedback_cambiar", {"id": "20261220214346-68894c", "indice": 0, "visible": True})
+    _llamar(c, "bandeja_feedback_cambiar", {"id": "20261220214346-68894c", "indice": 1, "texto": "otro"})
+    _llamar(c, "bandeja_estado", {"id": "20261220214346-68894c", "estado": "revisado"})
     assert llamadas["llamadas"] == [
         ("panel", "GET", "/videos/pendientes", None),
-        ("panel", "GET", "/videos/7/archivo", None),
-        ("panel", "POST", "/videos/7/feedback",
+        ("panel", "GET", "/videos/20261220214346-68894c/archivo", None),
+        ("panel", "POST", "/videos/20261220214346-68894c/feedback",
          {"texto": "Falta la piscina", "visible": False, "tipo": "falta"}),
-        ("panel", "POST", "/videos/7/feedback/0", {"visible": True}),
-        ("panel", "POST", "/videos/7/feedback/1", {"texto": "otro"}),
-        ("panel", "POST", "/videos/7/estado", {"estado": "revisado"}),
+        ("panel", "POST", "/videos/20261220214346-68894c/feedback/0", {"visible": True}),
+        ("panel", "POST", "/videos/20261220214346-68894c/feedback/1", {"texto": "otro"}),
+        ("panel", "POST", "/videos/20261220214346-68894c/estado", {"estado": "revisado"}),
     ]
     # Cada ruta usada está en el contrato con servicio "panel".
     from pathlib import Path
@@ -76,21 +76,22 @@ def test_herramientas_llaman_las_rutas_del_contrato(c, llamadas):
     rutas = {(r["metodo"], r["ruta"]) for r in contrato["rutas"] if r["servicio"] == "panel"}
     import re
     for _, metodo, ruta, _ in llamadas["llamadas"]:
-        assert (metodo, re.sub(r"/\d+", "/1", ruta)) in rutas
+        assert (metodo, re.sub(r"/(?!pendientes\b)[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*", "/1", ruta)) in rutas
 
 
 def test_validaciones_no_llaman_al_panel(c, llamadas):
     assert "error" in _llamar(c, "bandeja_archivo", {})
-    assert "error" in _llamar(c, "bandeja_feedback", {"id": 7})
-    assert "error" in _llamar(c, "bandeja_feedback_cambiar", {"id": 7, "indice": 0})
-    assert "error" in _llamar(c, "bandeja_estado", {"id": 7, "estado": "borrado"})
+    assert "error" in _llamar(c, "bandeja_archivo", {"id": "../config"})
+    assert "error" in _llamar(c, "bandeja_feedback", {"id": "20261220214346-68894c"})
+    assert "error" in _llamar(c, "bandeja_feedback_cambiar", {"id": "20261220214346-68894c", "indice": 0})
+    assert "error" in _llamar(c, "bandeja_estado", {"id": "20261220214346-68894c", "estado": "borrado"})
     assert llamadas["llamadas"] == []
 
 
 def test_error_del_panel_vuelve_como_error(c, llamadas):
-    llamadas["resp"] = interno.ErrorInterno("panel/videos/7/archivo respondió 409",
+    llamadas["resp"] = interno.ErrorInterno("panel/videos/20261220214346-68894c/archivo respondió 409",
                                             status=409, cuerpo={"error": "subiendo"})
-    r = _llamar(c, "bandeja_archivo", {"id": 7})
+    r = _llamar(c, "bandeja_archivo", {"id": "20261220214346-68894c"})
     assert r["status"] == 409 and r["detalle"] == {"error": "subiendo"}
 
 
@@ -133,20 +134,20 @@ def test_agregar_media_desde_r2_no_copia(c, llamadas, conjunto, monkeypatch):
     monkeypatch.setattr(media_inm, "subir_detalle",
                         lambda *a: pytest.fail("no debe subir a petra-inm"))
     llamadas["resp"] = _info
-    r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "bandeja_id": 99,
+    r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "bandeja_id": "20261220214346-68894c",
                                      "r2_clave": CLAVE, "tipo": "zonas_comunes"})
     assert r["ok"] and r["origen"] == "r2"
-    assert r["url_guardada"].endswith("/inm-r2/99")
+    assert r["url_guardada"].endswith("/inm-r2/20261220214346-68894c")
     fila = _q("SELECT tipo, url, mime, tamano_bytes, source_url FROM qr.petra_conjunto_media "
               "WHERE id = %s", (r["id"],))[0]
     assert fila == ("zonas_comunes", r["url_guardada"], "video/mp4", 123456, f"r2:{CLAVE}")
-    assert llamadas["llamadas"] == [("panel", "GET", "/videos/99", None)]
+    assert llamadas["llamadas"] == [("panel", "GET", "/videos/20261220214346-68894c", None)]
 
 
 @requiere_db
 def test_agregar_media_r2_clave_distinta_no_guarda(c, llamadas, conjunto):
     llamadas["resp"] = _info
-    r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "bandeja_id": 99,
+    r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "bandeja_id": "20261220214346-68894c",
                                      "r2_clave": "otra.mp4"})
     assert r["error"] == "r2_clave_no_coincide"
     assert _q("SELECT count(*) FROM qr.petra_conjunto_media WHERE conjunto_id = %s",
@@ -155,7 +156,7 @@ def test_agregar_media_r2_clave_distinta_no_guarda(c, llamadas, conjunto):
 
 @requiere_db
 def test_agregar_media_r2_mezclado_con_url_falla(c, llamadas, conjunto):
-    r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "bandeja_id": 99,
+    r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "bandeja_id": "20261220214346-68894c",
                                      "url": "https://x/y.mp4"})
     assert "uno solo" in r["error"]
     r = _llamar(c, "agregar_media", {"codigo_conjunto": COD, "r2_clave": CLAVE})
@@ -185,14 +186,15 @@ def test_inm_r2_sirve_solo_lo_registrado(llamadas, conjunto, monkeypatch):
     monkeypatch.setattr(requests, "get",
                         lambda url, headers=None, **kw: pedidos.append((url, headers)) or _R2Falso())
     cli = server.app.test_client()
-    assert cli.get("/inm-r2/98").status_code == 404      # no registrado
+    assert cli.get("/inm-r2/20261220214346-aaaaaa").status_code == 404      # no registrado
     assert llamadas["llamadas"] == []
+    assert cli.get("/inm-r2/a.b").status_code == 404     # id con caracteres raros
     _q("INSERT INTO qr.petra_conjunto_media (conjunto_id, tipo, url, mime) "
-       "VALUES (%s, 'zonas_comunes', %s, 'video/mp4')", (conjunto, url_r2(98)))
-    r = cli.get("/inm-r2/98", headers={"Range": "bytes=0-3"})
+       "VALUES (%s, 'zonas_comunes', %s, 'video/mp4')", (conjunto, url_r2("20261220214346-aaaaaa")))
+    r = cli.get("/inm-r2/20261220214346-aaaaaa", headers={"Range": "bytes=0-3"})
     assert r.status_code == 206 and r.data == b"abcd"
     assert r.headers["Content-Type"] == "video/mp4"
     assert r.headers["Content-Range"] == "bytes 0-3/10"
     assert pedidos == [("https://r2.example/firmado", {"Range": "bytes=0-3"})]
-    cli.get("/inm-r2/98")  # segundo pedido: reusa el link guardado
-    assert llamadas["llamadas"] == [("panel", "GET", "/videos/98/archivo", None)]
+    cli.get("/inm-r2/20261220214346-aaaaaa")  # segundo pedido: reusa el link guardado
+    assert llamadas["llamadas"] == [("panel", "GET", "/videos/20261220214346-aaaaaa/archivo", None)]

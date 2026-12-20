@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import logging
 import os
 
@@ -246,7 +247,7 @@ _TOOLS = [
                 "ruta_repo": {"type": "string",
                               "description": "Con rama: ruta del archivo en esa rama, "
                                              "ej. 'recortes/1024/foto1.jpg'. Sin '..'."},
-                "bandeja_id": {"type": "integer",
+                "bandeja_id": {"type": "string",
                                "description": "Alternativa a url: id del archivo en la "
                                               "bandeja del panel (bandeja_pendientes). "
                                               "No se copia: queda apuntando a R2."},
@@ -292,7 +293,8 @@ _TOOLS = [
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"id": {"type": "integer", "description": "id de la bandeja."}},
+            "properties": {"id": {"type": "string",
+                                  "description": "id de la bandeja, ej. '20261220214346-68894c'."}},
             "required": ["id"],
         },
     },
@@ -307,7 +309,7 @@ _TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "id": {"type": "integer"},
+                "id": {"type": "string"},
                 "texto": {"type": "string"},
                 "tipo": {"type": "string", "description": "Tipo de comentario (lo define el panel)."},
                 "visible": {"type": "boolean", "description": "Default false."},
@@ -324,7 +326,7 @@ _TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "id": {"type": "integer"},
+                "id": {"type": "string"},
                 "indice": {"type": "integer"},
                 "visible": {"type": "boolean"},
                 "texto": {"type": "string"},
@@ -338,7 +340,7 @@ _TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "id": {"type": "integer"},
+                "id": {"type": "string"},
                 "estado": {"type": "string", "enum": ["revisado", "recibido"]},
             },
             "required": ["id", "estado"],
@@ -2692,12 +2694,14 @@ def _panel(ruta, datos=None, metodo="POST"):
         return out
 
 
-def _id_bandeja(args, campo="id"):
-    try:
-        v = int(args.get(campo))
-    except (TypeError, ValueError):
-        return None
-    return v if v > 0 else None
+_ID_BANDEJA = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _id_bandeja(valor):
+    """id de la bandeja del panel (texto, ej. '20261220214346-68894c').
+    Solo letras, números, '-' y '_': va dentro de la ruta. None si no sirve."""
+    v = str(valor).strip() if valor is not None else ""
+    return v if _ID_BANDEJA.match(v) else None
 
 
 def _t_bandeja_pendientes(args):
@@ -2705,14 +2709,14 @@ def _t_bandeja_pendientes(args):
 
 
 def _t_bandeja_archivo(args):
-    vid = _id_bandeja(args)
+    vid = _id_bandeja(args.get("id"))
     if not vid:
         return {"error": "falta id"}
     return _panel(f"/videos/{vid}/archivo", metodo="GET")
 
 
 def _t_bandeja_feedback(args):
-    vid = _id_bandeja(args)
+    vid = _id_bandeja(args.get("id"))
     texto = (args.get("texto") or "").strip()
     if not vid or not texto:
         return {"error": "faltan id y texto"}
@@ -2723,7 +2727,7 @@ def _t_bandeja_feedback(args):
 
 
 def _t_bandeja_feedback_cambiar(args):
-    vid = _id_bandeja(args)
+    vid = _id_bandeja(args.get("id"))
     try:
         indice = int(args.get("indice"))
     except (TypeError, ValueError):
@@ -2741,7 +2745,7 @@ def _t_bandeja_feedback_cambiar(args):
 
 
 def _t_bandeja_estado(args):
-    vid = _id_bandeja(args)
+    vid = _id_bandeja(args.get("id"))
     estado = (args.get("estado") or "").strip()
     if not vid or estado not in ("revisado", "recibido"):
         return {"error": "faltan id y estado (revisado | recibido)"}
@@ -2751,16 +2755,15 @@ def _t_bandeja_estado(args):
 def url_r2(bandeja_id):
     """URL pública con la que el bot sirve un archivo de R2 (ver server.py)."""
     from app import media_inm
-    return f"{media_inm.base_publica()}/inm-r2/{int(bandeja_id)}"
+    return f"{media_inm.base_publica()}/inm-r2/{bandeja_id}"
 
 
 def _media_desde_r2(bandeja_id, r2_clave, conjunto_id, inmueble_id, cod_conj,
                     cod_inm, tipo, nota):
     """Registra en qr.petra_conjunto_media un archivo que vive en R2 (bandeja
     del panel). No lo copia a petra-inm: la url es /inm-r2/<id>."""
-    try:
-        vid = int(bandeja_id)
-    except (TypeError, ValueError):
+    vid = _id_bandeja(bandeja_id)
+    if not vid:
         return {"error": "bandeja_id invalido"}
     info = _panel(f"/videos/{vid}", metodo="GET")
     if info.get("error"):
