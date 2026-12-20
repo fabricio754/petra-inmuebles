@@ -153,7 +153,7 @@ def _link_r2(bandeja_id):
     return url
 
 
-@app.get("/inm-r2/<int:bandeja_id>")
+@app.get("/inm-r2/<bandeja_id>")
 def inm_r2(bandeja_id):
     """Sirve un archivo de la bandeja de videos del panel (R2) que El
     Registrador registró con agregar_media(bandeja_id). Solo los registrados
@@ -161,7 +161,9 @@ def inm_r2(bandeja_id):
     from flask import Response, abort
     import requests as _rq
     from app import db as _dbm, interno
-    from app.petra_mcp import url_r2
+    from app.petra_mcp import _id_bandeja, url_r2
+    if not _id_bandeja(bandeja_id):
+        abort(404)
     with _dbm._conexion_directa(timeout=10) as conn:
         row = conn.execute("SELECT mime FROM qr.petra_conjunto_media WHERE url = %s "
                            "LIMIT 1", (url_r2(bandeja_id),)).fetchone()
