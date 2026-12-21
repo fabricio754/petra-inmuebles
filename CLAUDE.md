@@ -8,7 +8,7 @@
 
 ## Código común → repo `fabricio754/petra-comun`
 
-`db.py`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`, `schema.sql`, `migraciones/*.sql` y `contrato/interno_v1.json` viven en la librería **petra-comun** (fijada por commit en `requirements.txt`). Aquí `app/db.py` & cía. son alias de una línea: `from app import db` sigue funcionando. **No edites lo común en este repo**: PR en petra-comun → OK de Fabricio → subir el commit en `requirements.txt` (primero este repo, que aplica las migraciones; después propietarios y panel). Volver atrás = bajar el commit. Render instala con `bash scripts/build.sh` y la llave `GH_TOKEN_COMUN`; en sesiones de Claude, adjuntá petra-comun con `add_repo` para instalarla.
+`db.py`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`, `schema.sql`, `migraciones/*.sql` y `contrato/interno_v1.json` viven en la librería **petra-comun** (fijada por commit en `requirements.txt`). Aquí `app/db.py` & cía. son alias de una línea: `from app import db` sigue funcionando. **No edites lo común en este repo**: PR en petra-comun → OK de Fabricio → subir el commit en `requirements.txt` (primero este repo, que aplica las migraciones; después propietarios y panel). Volver atrás = bajar el commit. Render instala con el build normal (`pip install -r requirements.txt`): las variables `GIT_CONFIG_COUNT/KEY_0/VALUE_0` del servicio le pasan a git la llave `GH_TOKEN_COMUN` (env group) como credencial, sin escribirla en ningún archivo; en sesiones de Claude, adjuntá petra-comun con `add_repo` para instalarla.
 
 ## ⚠ schema.sql NO corre sobre una DB vacía
 
