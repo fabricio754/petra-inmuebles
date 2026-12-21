@@ -86,9 +86,9 @@ Hay un test del spool que a veces falla por timing: re-correr.
 
 `db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`, `kapso_config.py`,
 `panel/flags.py`, `petra_wa.py`, `contrato/interno_v1.json`.
-- Este repo es el dueño. Si cambia, PR "Común: …" en petra-panel y petra-propietarios.
-- En cada uno: `bash scripts/comparar_comun.sh /home/user/petra-inmuebles` → debe decir "Todo igual".
-- Si un CHECK/cambio rompe tests de los otros repos, arreglarlos en ese mismo PR "Común".
+- Desde el 2026-12-21 viven en la librería privada `fabricio754/petra-comun`; los 3 repos la fijan por commit en `requirements.txt` (aquí quedan alias de una línea).
+- Cambio común: PR en petra-comun (con OK) → subir el commit primero acá (aplica migraciones), después propietarios y panel.
+- Render la instala con la llave `GH_TOKEN_COMUN` (env group) vía las variables `GIT_CONFIG_*` de cada servicio.
 
 ## 7. Estado al 15 dic 2026
 

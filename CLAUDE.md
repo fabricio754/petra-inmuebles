@@ -52,7 +52,7 @@ Al LEER o comparar teléfonos, podés asumir que la columna ya está en formato 
 
 Desde el 2026-12-03 `petra-panel-prod` despliega desde `fabricio754/petra-panel` y `petra-propietarios-prod` desde `fabricio754/petra-propietarios`. El código de panel y propietarios se borró de este repo en el paso 4.4 (2026-12-10). Cambios de panel/propietarios → PR en su repo.
 
-Este repo es el **dueño del código común** (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) y de `contrato/interno_v1.json`. Si cambiás algo de eso, copialo a los otros dos repos (cada uno tiene `scripts/comparar_comun.sh`). Ruta interna nueva para el panel: primero acá (contrato + ruta), deploy, después en `petra-panel`.
+El código común y `contrato/interno_v1.json` viven en `petra-comun` (ver arriba); los 3 repos la usan fijada por commit. Ya no hay copias ni `comparar_comun.sh`. Ruta interna nueva: PR en petra-comun (contrato) → subir el commit primero en el repo que **sirve** la ruta, deploy live, después en el que la **usa**.
 
 ## Media de Petra Inmobiliaria (repo privado petra-inm)
 
@@ -82,7 +82,7 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 - Roles: el bot QR usa el usuario dueño; `petra_prop`, `petra_panel`, `petra_social` para los demás.
 - Cada servicio elige su rol con env `PETRA_DB_ROL=<rol>`. La clave sale de `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`. Rollback = borrar `PETRA_DB_ROL`.
 - Al arrancar, el bot corre `public.petra_permisos()`: cada rol escribe en su schema y en las tablas de `public`; solo lee lo de otros servicios. Si agregás una tabla nueva a un schema de servicio, los permisos se recalculan en el próximo arranque del bot.
-- Migraciones aplicadas en prod: 001–025. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
+- Migraciones aplicadas en prod: 001–031. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
 - `mensajes` y `meta` están partidas por servicio (014/015). Escribí con `db.tabla_mensajes(conn, tipo)` / `db.tabla_meta(conn, servicio)`. `public.mensajes` es vista de solo lectura (017); `public.meta` ya no existe (018).
 - Etapas del pipeline de propietarios viven en `propietarios.seguimiento` (PK `inmueble_id`); las columnas viejas de `inmuebles_visitante` se borraron (016).
 
@@ -211,5 +211,5 @@ Hay 3 repos: `petra-inmuebles` (bot QR + código común), `petra-propietarios` y
 - Cambio de un solo servicio (la mayoría): se hace en la sesión de ese repo.
 - Cambio que toca dos repos (ej. botón del panel que necesita una ruta nueva del bot), o código común (`db.py`, migraciones, `petra_wa.py`…):
   - Si esta sesión **no** tiene el otro repo: pedile acceso con la herramienta `add_repo` (owner `fabricio754`, access `push`), clonalo y registralo. Si no podés, avisale a Fabricio qué parte falta y en qué repo, y hacé solo la tuya.
-  - Orden: primero el repo que **sirve** la ruta o es dueño del código (bot/propietarios, o `petra-inmuebles` para lo común) → PR → deploy live. Después el repo que la **usa** (panel), o copiar lo común y correr `scripts/comparar_comun.sh`.
+  - Orden: primero el repo que **sirve** la ruta o es dueño del código (bot/propietarios, o `petra-inmuebles` para lo común) → PR → deploy live. Después el repo que la **usa** (panel). Lo común: PR en petra-comun y subir el commit en `requirements.txt` (este repo primero).
   - Nunca mergees el lado del panel antes de que la ruta esté live en el otro servicio.

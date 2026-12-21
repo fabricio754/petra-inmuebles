@@ -342,6 +342,7 @@ schema), `petra-propietarios`, `petra-panel`.
   (`db.py`, `schema.sql`, `migraciones/`, `interno.py`, `observabilidad.py`,
   `kapso_config.py`, `panel/flags.py`, `petra_wa.py`) se **copia**; el dueño
   es `petra-inmuebles` y `scripts/comparar_comun.sh` muestra diferencias.
+  (Reemplazado el 2026-12-21 por la librería `petra-comun`: sin copias.)
   Mismos módulos y start commands: nada cambia en Render salvo el repo.
 - ✅ 4.3 (2026-12-03): crear los repos vacíos y privados, dar acceso a la app de
   Claude y a Render, y en Render cambiar el repo de `petra-propietarios-prod`
