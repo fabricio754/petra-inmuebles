@@ -280,7 +280,9 @@ _TOOLS = [
             "Videos/fotos que las agentes mandaron por el panel y nadie ha "
             "revisado (estado 'recibido'), del más viejo al más nuevo. Cada "
             "uno trae id, tipo (zonas_comunes | inventario), agente, conjunto, "
-            "inmueble_codigo, nombre, mime, tamano, r2_clave y feedback."
+            "inmueble_codigo, nombre, mime, tamano, r2_clave y feedback: "
+            "[{indice, texto, tipo, visible, creado_en}] (indice es el que usa "
+            "bandeja_feedback_cambiar)."
         ),
         "inputSchema": {"type": "object", "properties": {}},
     },
@@ -315,6 +317,21 @@ _TOOLS = [
                 "visible": {"type": "boolean", "description": "Default false."},
             },
             "required": ["id", "texto"],
+        },
+    },
+    {
+        "name": "bandeja_feedback_leer",
+        "description": (
+            "Lee un archivo de la bandeja (también los ya revisados) con su "
+            "feedback: [{indice, texto, tipo, visible, creado_en}]. Trae además "
+            "id, estado, tipo, agente, conjunto, inmueble_codigo, nombre, mime "
+            "y r2_clave."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string",
+                                  "description": "id de la bandeja, ej. '20261220214346-68894c'."}},
+            "required": ["id"],
         },
     },
     {
@@ -2704,8 +2721,30 @@ def _id_bandeja(valor):
     return v if _ID_BANDEJA.match(v) else None
 
 
+def _con_indices(item):
+    """feedback del panel → [{indice, texto, tipo, visible, creado_en}]."""
+    if isinstance(item, dict) and isinstance(item.get("feedback"), list):
+        item["feedback"] = [
+            {"indice": i, "texto": f.get("texto"), "tipo": f.get("tipo"),
+             "visible": bool(f.get("visible")),
+             "creado_en": f.get("creado_en") or f.get("creado")}
+            for i, f in enumerate(item["feedback"]) if isinstance(f, dict)]
+    return item
+
+
 def _t_bandeja_pendientes(args):
-    return _panel("/videos/pendientes", metodo="GET")
+    r = _panel("/videos/pendientes", metodo="GET")
+    for v in r.get("pendientes") or []:
+        _con_indices(v)
+    return r
+
+
+def _t_bandeja_feedback_leer(args):
+    vid = _id_bandeja(args.get("id"))
+    if not vid:
+        return {"error": "falta id"}
+    r = _panel(f"/videos/{vid}", metodo="GET")
+    return r if r.get("error") else _con_indices(r)
 
 
 def _t_bandeja_archivo(args):
@@ -2833,6 +2872,7 @@ _TOOL_FNS = {
     "bandeja_pendientes": _t_bandeja_pendientes,
     "bandeja_archivo": _t_bandeja_archivo,
     "bandeja_feedback": _t_bandeja_feedback,
+    "bandeja_feedback_leer": _t_bandeja_feedback_leer,
     "bandeja_feedback_cambiar": _t_bandeja_feedback_cambiar,
     "bandeja_estado": _t_bandeja_estado,
 }

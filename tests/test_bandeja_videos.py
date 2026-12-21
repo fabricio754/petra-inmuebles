@@ -198,3 +198,20 @@ def test_inm_r2_sirve_solo_lo_registrado(llamadas, conjunto, monkeypatch):
     assert pedidos == [("https://r2.example/firmado", {"Range": "bytes=0-3"})]
     cli.get("/inm-r2/20261220214346-aaaaaa")  # segundo pedido: reusa el link guardado
     assert llamadas["llamadas"] == [("panel", "GET", "/videos/20261220214346-aaaaaa/archivo", None)]
+
+
+def test_feedback_sale_con_indice(c, llamadas):
+    fb = [{"texto": "a", "tipo": "falta", "visible": False, "creado": "2026-12-20T10:00"},
+          {"texto": "b", "tipo": "ok", "visible": True, "creado": "2026-12-20T11:00"}]
+    V = "20261220214346-68894c"
+    llamadas["resp"] = lambda ruta: ({"pendientes": [{"id": V, "feedback": list(fb)}]}
+                                     if ruta.endswith("pendientes")
+                                     else {"id": V, "estado": "revisado", "feedback": list(fb)})
+    esperado = [{"indice": 0, "texto": "a", "tipo": "falta", "visible": False,
+                 "creado_en": "2026-12-20T10:00"},
+                {"indice": 1, "texto": "b", "tipo": "ok", "visible": True,
+                 "creado_en": "2026-12-20T11:00"}]
+    assert _llamar(c, "bandeja_pendientes", {})["pendientes"][0]["feedback"] == esperado
+    r = _llamar(c, "bandeja_feedback_leer", {"id": V})
+    assert r["feedback"] == esperado and r["estado"] == "revisado"
+    assert llamadas["llamadas"][-1] == ("panel", "GET", f"/videos/{V}", None)
