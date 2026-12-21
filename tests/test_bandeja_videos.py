@@ -228,3 +228,19 @@ def test_guia_agentes(c, llamadas):
     assert r["materiales"][0]["cambiado"] == "2026-12-21T01:00:00"
     assert r["materiales"][1]["items"] == ["Cocina"] and r["materiales"][1]["de_fabrica"]
     assert llamadas["llamadas"] == [("panel", "GET", "/videos/instrucciones", None)]
+
+
+def test_contrato_inmueble(llamadas):
+    from app.petra_mcp import _contrato_inmueble
+    llamadas["resp"] = {"inmueble_id": 5, "contrato": {
+        "url": "https://r2/firmado", "vence_seg": 3600, "nombre": "c.pdf",
+        "mime": "application/pdf", "tamano": 10, "subido": "2026-12-21T02:00:00"}}
+    assert _contrato_inmueble(5) == {"contrato_url": "https://r2/firmado",
+                                     "contrato_subido_en": "2026-12-21T02:00:00",
+                                     "contrato_mime": "application/pdf"}
+    assert llamadas["llamadas"] == [("panel", "GET", "/inmuebles/5/contrato", None)]
+    llamadas["resp"] = {"inmueble_id": 5, "contrato": None}
+    assert _contrato_inmueble(5)["contrato_url"] is None
+    llamadas["resp"] = interno.ErrorInterno("panel caído")
+    r = _contrato_inmueble(5)
+    assert r["contrato_url"] is None and r["contrato_error"] == "panel caído"
