@@ -4,6 +4,7 @@ import os
 
 import psycopg
 import pytest
+from petra_comun import migraciones as _mig
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                 reason="requiere Postgres")
@@ -19,7 +20,7 @@ UPSERT = """INSERT INTO soy_petra_social_tokens(provider, data, updated_at) VALU
 
 
 def _migracion():
-    ruta = os.path.join(os.path.dirname(__file__), "..", "app", "migraciones",
+    ruta = os.path.join(_mig.CARPETA,
                         "010_social_tokens_a_schema_social.sql")
     return open(ruta).read()
 
@@ -47,7 +48,7 @@ def test_social_api_sigue_funcionando_por_la_vista():
 
 
 def test_013_borra_la_vista_y_deja_la_tabla():
-    ruta = os.path.join(os.path.dirname(__file__), "..", "app", "migraciones",
+    ruta = os.path.join(_mig.CARPETA,
                         "013_borra_vista_social_tokens.sql")
     m013 = open(ruta).read()
     with psycopg.connect(os.environ["DATABASE_URL"]) as c:

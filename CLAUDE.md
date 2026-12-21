@@ -6,6 +6,10 @@
 - Nunca pedirle tokens, contraseñas o llaves por chat.
 - El bot principal (Petra +573001278631 / nuevo +573001301331) **no se toca** y no debe aparecer en tests ni whitelists.
 
+## Código común → repo `fabricio754/petra-comun`
+
+`db.py`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`, `schema.sql`, `migraciones/*.sql` y `contrato/interno_v1.json` viven en la librería **petra-comun** (fijada por commit en `requirements.txt`). Aquí `app/db.py` & cía. son alias de una línea: `from app import db` sigue funcionando. **No edites lo común en este repo**: PR en petra-comun → OK de Fabricio → subir el commit en `requirements.txt` (primero este repo, que aplica las migraciones; después propietarios y panel). Volver atrás = bajar el commit. Render instala con `bash scripts/build.sh` y la llave `GH_TOKEN_COMUN`; en sesiones de Claude, adjuntá petra-comun con `add_repo` para instalarla.
+
 ## ⚠ schema.sql NO corre sobre una DB vacía
 
 `app/db.py:_asegurar_pool` ejecuta todo `app/schema.sql` en un solo `conn.execute(f.read())` al arrancar el pool. En prod funciona porque las tablas ya existen desde migraciones manuales previas, pero **sobre una DB vacía revienta**:
@@ -20,7 +24,7 @@
 
 **Pre-deploy:** `python -m app.migraciones --predeploy` hace lo mismo que el arranque (lock + schema.sql + migraciones + permisos) pero sale con error si una migración falla, así Render no publica el deploy. Config de Render por servicio (Auto-Deploy, Pre-Deploy, Build Filters): `docs/plan-separacion-repos.md` sección "Configuración de Render" y `docs/render-filtros.json` (si agregás un import nuevo al panel o propietarios, `tests/test_render_filtros.py` te avisa qué sumar).
 
-**Cambios NUEVOS de schema → `app/migraciones/NNN_descripcion.sql`** (versionadas, se aplican una vez, registradas en `schema_migraciones`). No edites migraciones ya aplicadas. `schema.sql` queda como legado.
+**Cambios NUEVOS de schema → `petra_comun/migraciones/NNN_descripcion.sql` en petra-comun** (versionadas, se aplican una vez, registradas en `schema_migraciones`). No edites migraciones ya aplicadas. `schema.sql` queda como legado.
 
 **Si vas a modificar `schema.sql`:**
 - Usa `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`.

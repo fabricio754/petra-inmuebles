@@ -9,6 +9,7 @@ os.environ.setdefault("PANEL_TOKEN", "test-panel-token")
 os.environ.setdefault("SCHEDULER_ENABLED", "0")
 
 from app import media_inm  # noqa: E402
+from petra_comun import migraciones as _mig
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +117,7 @@ def test_proxy_404_si_no_esta_en_ningun_lado(cliente, monkeypatch):
 @pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="requiere Postgres")
 def test_migracion_019_cambia_prefijo():
     import psycopg
-    sql = (Path(__file__).resolve().parent.parent / "app" / "migraciones"
+    sql = (Path(_mig.CARPETA)
            / "019_media_inm_a_petra_inm.sql").read_text()
     viejo = "https://raw.githubusercontent.com/fabricio754/petra-videos/videos/conjuntos/9999/t.jpg"
     otro = "https://x.test/conjuntos/9999/t.jpg"

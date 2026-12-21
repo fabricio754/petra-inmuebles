@@ -8,6 +8,7 @@ import pytest
 from flask import Flask
 
 from app import interno
+import petra_comun as _pc
 
 COD = "TESTBANDEJA"
 CLAVE = "videos/2026/12/abc123.mp4"
@@ -71,8 +72,7 @@ def test_herramientas_llaman_las_rutas_del_contrato(c, llamadas):
     ]
     # Cada ruta usada está en el contrato con servicio "panel".
     from pathlib import Path
-    contrato = json.loads((Path(__file__).resolve().parent.parent / "contrato"
-                           / "interno_v1.json").read_text(encoding="utf-8"))
+    contrato = json.loads(_pc.CONTRATO.read_text(encoding="utf-8"))
     rutas = {(r["metodo"], r["ruta"]) for r in contrato["rutas"] if r["servicio"] == "panel"}
     import re
     for _, metodo, ruta, _ in llamadas["llamadas"]:
