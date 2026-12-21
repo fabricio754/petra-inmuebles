@@ -16,3 +16,6 @@ anthropic>=0.40
 google-genai>=1.0
 sentry-sdk[flask]>=2,<3
 imageio-ffmpeg>=0.5
+# Código común (db, migraciones, API interna, flags, Kapso): repo fabricio754/petra-comun.
+# Para tomar un cambio, subir el commit; para volver atrás, bajarlo.
+petra-comun @ git+https://github.com/fabricio754/petra-comun@ac3aa499c5b06fddc21c078035c09be891981b70

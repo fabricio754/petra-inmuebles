@@ -3,9 +3,10 @@ El seed de los conjuntos 1001/2530 recreaba "Prados 1" aunque se borrara
 desde el panel. Ahora vive en app/evals_e2e/seed_ci.sql (solo CI)."""
 import re
 from pathlib import Path
+from petra_comun import db as _db_comun
 
 RAIZ = Path(__file__).resolve().parents[1]
-SCHEMA = (RAIZ / "app" / "schema.sql").read_text(encoding="utf-8")
+SCHEMA = Path(_db_comun.SCHEMA_PATH).read_text(encoding="utf-8")
 
 
 def _inserts(tabla):

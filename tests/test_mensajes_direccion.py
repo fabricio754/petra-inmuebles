@@ -6,12 +6,13 @@ import psycopg
 import pytest
 
 from app import db
+from petra_comun import migraciones as _mig
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                 reason="requiere Postgres")
 
 TEL = "570000027027"
-MIGRACION = Path(__file__).resolve().parent.parent / "app" / "migraciones" / \
+MIGRACION = Path(_mig.CARPETA) / \
     "027_mensajes_direccion_minuscula.sql"
 
 

@@ -4,11 +4,12 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from petra_comun import migraciones as _mig
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"),
                                 reason="requiere Postgres")
 
-MIGRACION = Path(__file__).resolve().parent.parent / "app" / "migraciones" / \
+MIGRACION = Path(_mig.CARPETA) / \
     "029_reintento_automatico.sql"
 
 

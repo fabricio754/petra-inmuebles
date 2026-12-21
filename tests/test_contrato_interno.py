@@ -10,13 +10,14 @@ import os
 from pathlib import Path
 
 import pytest
+import petra_comun as _pc
 
 os.environ.setdefault("DATABASE_URL", "postgresql://petra:petra@localhost:5432/petra_test")
 os.environ.setdefault("PANEL_TOKEN", "test-panel-token")
 os.environ.setdefault("SCHEDULER_ENABLED", "0")
 
 PREFIJO = "/interno/v1"
-CONTRATO = Path(__file__).resolve().parent.parent / "contrato" / "interno_v1.json"
+CONTRATO = _pc.CONTRATO
 
 
 def _contrato():

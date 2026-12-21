@@ -73,6 +73,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+        env:
+          # petra-comun es privado: llave de solo lectura, solo durante pip.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.GH_TOKEN_COMUN }}@github.com/fabricio754/petra-comun.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/fabricio754/petra-comun
 
       - name: Esperar que Postgres esté arriba
         run: |
@@ -85,9 +90,9 @@ jobs:
       - name: Cargar schema
         run: |
           PGPASSWORD=petra psql -h localhost -U petra -d petra_test \
-            -f app/schema.sql -v ON_ERROR_STOP=0 || true
+            -f "$(python -c 'from petra_comun import db; print(db.SCHEMA_PATH)')" -v ON_ERROR_STOP=0 || true
 
-      - name: Aplicar migraciones versionadas (app/migraciones/)
+      - name: Aplicar migraciones versionadas (petra-comun)
         run: python -m app.migraciones
 
       - name: Datos de ejemplo solo para CI (conjuntos 1001 / 2530)

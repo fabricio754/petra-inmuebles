@@ -70,6 +70,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest import-linter
+        env:
+          # petra-comun es privado: llave de solo lectura, solo durante pip.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.GH_TOKEN_COMUN }}@github.com/fabricio754/petra-comun.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/fabricio754/petra-comun
 
       - name: Esperar postgres
         run: |
@@ -82,9 +87,9 @@ jobs:
       - name: Cargar schema (tolerante — schema.sql tiene gotchas conocidos)
         run: |
           PGPASSWORD=petra psql -h localhost -U petra -d petra_test \
-            -f app/schema.sql -v ON_ERROR_STOP=0 || true
+            -f "$(python -c 'from petra_comun import db; print(db.SCHEMA_PATH)')" -v ON_ERROR_STOP=0 || true
 
-      - name: Aplicar migraciones versionadas (app/migraciones/)
+      - name: Aplicar migraciones versionadas (petra-comun)
         run: python -m app.migraciones
 
       - name: Correr pytest
