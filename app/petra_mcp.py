@@ -639,7 +639,12 @@ _TOOLS = [
             "mandato_petra), conjunto y su media "
             "(fotos/videos). codigo_inmueble es 'P' + id, ej. 'P0165' (o el id). "
             "mandato_petra (solo lectura): true si Petra gestiona la venta o el "
-            "arriendo (botón «✓ Petra» del panel; DB: gestionado_por_petra)."
+            "arriendo (botón «✓ Petra» del panel; DB: gestionado_por_petra). "
+            "Contrato que Del Mar sube en el panel: contrato_url (link firmado "
+            "para bajarlo, vence en 1 h; null si no hay contrato), "
+            "contrato_subido_en (fecha o null) y contrato_mime. Los datos del "
+            "contrato (número, precio, administración, m², anunciante) se leen "
+            "del archivo. Si el panel no responde, viene contrato_error."
         ),
         "inputSchema": {
             "type": "object",
@@ -2268,7 +2273,22 @@ def _t_ficha_inmueble(args):
     d["anunciante"] = _anunciante(d.pop("es_inmobiliaria"))
     d["media"] = [{"id": m[0], "tipo": m[1], "url": m[2],
                    "created_at": m[3].isoformat() if m[3] else ""} for m in media]
+    d.update(_contrato_inmueble(iid))
     return d
+
+
+def _contrato_inmueble(iid):
+    """Contrato que Del Mar subió en el panel (R2): link firmado + fecha."""
+    r = _panel(f"/inmuebles/{iid}/contrato", metodo="GET")
+    out = {"contrato_url": None, "contrato_subido_en": None, "contrato_mime": None}
+    if r.get("error"):
+        out["contrato_error"] = r["error"]
+        return out
+    c = r.get("contrato")
+    if isinstance(c, dict) and c.get("url"):
+        out.update(contrato_url=c["url"], contrato_subido_en=c.get("subido"),
+                   contrato_mime=c.get("mime"))
+    return out
 
 
 def _t_actualizar_inmueble(args):

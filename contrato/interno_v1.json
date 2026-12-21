@@ -4,6 +4,11 @@
   {
    "servicio": "panel",
    "metodo": "GET",
+   "ruta": "/inmuebles/1/contrato"
+  },
+  {
+   "servicio": "panel",
+   "metodo": "GET",
    "ruta": "/videos/1"
   },
   {
