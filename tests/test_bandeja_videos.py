@@ -215,3 +215,16 @@ def test_feedback_sale_con_indice(c, llamadas):
     r = _llamar(c, "bandeja_feedback_leer", {"id": V})
     assert r["feedback"] == esperado and r["estado"] == "revisado"
     assert llamadas["llamadas"][-1] == ("panel", "GET", f"/videos/{V}", None)
+
+
+def test_guia_agentes(c, llamadas):
+    llamadas["resp"] = {"instrucciones": [
+        {"tipo": "zonas_comunes", "tipo_lbl": "Zonas comunes", "texto": "- Piscina\n- Gym",
+         "items": ["Piscina", "Gym"], "de_fabrica": False, "cambiado": "2026-12-21T01:00:00"},
+        {"tipo": "inventario", "tipo_lbl": "Inventario", "texto": "- Cocina",
+         "items": ["Cocina"], "de_fabrica": True, "cambiado": None}]}
+    r = _llamar(c, "guia_agentes", {})
+    assert [m["tipo"] for m in r["materiales"]] == ["zonas_comunes", "inventario"]
+    assert r["materiales"][0]["cambiado"] == "2026-12-21T01:00:00"
+    assert r["materiales"][1]["items"] == ["Cocina"] and r["materiales"][1]["de_fabrica"]
+    assert llamadas["llamadas"] == [("panel", "GET", "/videos/instrucciones", None)]

@@ -320,6 +320,18 @@ _TOOLS = [
         },
     },
     {
+        "name": "guia_agentes",
+        "description": (
+            "Guía oficial «Qué grabar» que ven las agentes en su link (la edita "
+            "Fabricio en el panel). Es la lista con la que se revisa cada "
+            "material. Devuelve materiales: [{tipo (zonas_comunes | "
+            "inventario), tipo_lbl, texto, items (lista de lo que hay que "
+            "grabar), de_fabrica (true si nunca se editó), cambiado (fecha "
+            "del último cambio o null)}]. Solo lectura."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "bandeja_feedback_leer",
         "description": (
             "Lee un archivo de la bandeja (también los ya revisados) con su "
@@ -2739,6 +2751,17 @@ def _t_bandeja_pendientes(args):
     return r
 
 
+def _t_guia_agentes(args):
+    r = _panel("/videos/instrucciones", metodo="GET")
+    if r.get("error"):
+        return r
+    return {"materiales": [
+        {"tipo": i.get("tipo"), "tipo_lbl": i.get("tipo_lbl"), "texto": i.get("texto"),
+         "items": i.get("items") or [], "de_fabrica": bool(i.get("de_fabrica")),
+         "cambiado": i.get("cambiado") or None}
+        for i in r.get("instrucciones") or [] if isinstance(i, dict)]}
+
+
 def _t_bandeja_feedback_leer(args):
     vid = _id_bandeja(args.get("id"))
     if not vid:
@@ -2873,6 +2896,7 @@ _TOOL_FNS = {
     "bandeja_archivo": _t_bandeja_archivo,
     "bandeja_feedback": _t_bandeja_feedback,
     "bandeja_feedback_leer": _t_bandeja_feedback_leer,
+    "guia_agentes": _t_guia_agentes,
     "bandeja_feedback_cambiar": _t_bandeja_feedback_cambiar,
     "bandeja_estado": _t_bandeja_estado,
 }
