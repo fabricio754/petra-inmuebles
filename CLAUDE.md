@@ -8,7 +8,7 @@
 
 ## Código común → repo `fabricio754/petra-comun`
 
-`db.py`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`, `schema.sql`, `migraciones/*.sql` y `contrato/interno_v1.json` viven en la librería **petra-comun** (fijada por commit en `requirements.txt`). Aquí `app/db.py` & cía. son alias de una línea: `from app import db` sigue funcionando. **No edites lo común en este repo**: PR en petra-comun → OK de Fabricio → subir el commit en `requirements.txt` (primero este repo, que aplica las migraciones; después propietarios y panel). Volver atrás = bajar el commit. Render instala con el build normal (`pip install -r requirements.txt`): las variables `GIT_CONFIG_COUNT/KEY_0/VALUE_0` del servicio le pasan a git la llave `GH_TOKEN_COMUN` (env group) como credencial, sin escribirla en ningún archivo; en sesiones de Claude, adjuntá petra-comun con `add_repo` para instalarla.
+`db.py`, `interno.py`, `observabilidad.py`, `kapso_config.py`, `panel/flags.py`, `petra_wa.py`, `schema.sql`, `migraciones/*.sql` y `contrato/interno_v1.json` viven en la librería **petra-comun** (fijada por commit en `requirements.txt`). Aquí `app/db.py` & cía. son alias de una línea: `from app import db` sigue funcionando. **No edites lo común en este repo**: PR en petra-comun → OK de Fabricio → subir el commit en `requirements.txt` (primero este repo, que aplica las migraciones comunes; después propietarios y panel). Desde la 037 (petra-comun 1.0.8), **propietarios aplica sus propias migraciones** (`app/propietarios/migraciones/` en petra-propietarios): una tabla o un flag nuevo de propietarios va en ese repo, no en petra-comun. Volver atrás = bajar el commit. Render instala con el build normal (`pip install -r requirements.txt`): las variables `GIT_CONFIG_COUNT/KEY_0/VALUE_0` del servicio le pasan a git la llave `GH_TOKEN_COMUN` (env group) como credencial, sin escribirla en ningún archivo; en sesiones de Claude, adjuntá petra-comun con `add_repo` para instalarla.
 
 ## ⚠ schema.sql NO corre sobre una DB vacía
 
@@ -67,7 +67,7 @@ Fotos, videos y documentos de conjuntos (`qr.petra_conjunto_media`) viven en `fa
 Este repo tiene un solo entry point de Flask: `app/server.py:app` — bot QR (webhooks WhatsApp/Meta, ~20 crons, MCP en `/mcp`, API interna `/interno/v1`). El bot propietarios y el panel viven en `petra-propietarios` y `petra-panel`.
 
 Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
-- `petra-inmuebles-prod` — bot QR. petra-inmuebles.onrender.com. Auto-deploy: after CI checks pass. Pre-deploy: `python -m app.migraciones --predeploy`. **Único que aplica `schema.sql` y migraciones.**
+- `petra-inmuebles-prod` — bot QR. petra-inmuebles.onrender.com. Auto-deploy: after CI checks pass. Pre-deploy: `python -m app.migraciones --predeploy`. **Único que aplica `schema.sql` y las migraciones comunes** (las de propietarios las aplica petra-propietarios desde la 037).
 - `petra-propietarios-prod` — bot propietarios. Repo `petra-propietarios`. Auto-deploy: after CI checks pass. `PETRA_PIPELINE_INMUEBLES_PAUSADO=1`.
 - `petra-panel-prod` — panel. panel.soypetra.com. Repo `petra-panel`. Auto-deploy: after CI checks pass.
 - `petra-social-api-prod` — API redes (repo `petra-videos`, Node).
@@ -82,7 +82,7 @@ Servicios activos en Render (todos rama `main`, misma DB `petra-db-prod`):
 - Roles: el bot QR usa el usuario dueño; `petra_prop`, `petra_panel`, `petra_social` para los demás.
 - Cada servicio elige su rol con env `PETRA_DB_ROL=<rol>`. La clave sale de `PETRA_DB_PASS_PROP/_PANEL/_SOCIAL`. Rollback = borrar `PETRA_DB_ROL`.
 - Al arrancar, el bot corre `public.petra_permisos()`: cada rol escribe en su schema y en las tablas de `public`; solo lee lo de otros servicios. Si agregás una tabla nueva a un schema de servicio, los permisos se recalculan en el próximo arranque del bot.
-- Migraciones aplicadas en prod: 001–031. Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
+- Migraciones comunes aplicadas en prod: 001–037. Desde la 037 el usuario del bot hereda `petra_prop` (para que `petra_permisos()` ajuste y lea las tablas que crea propietarios), y `petra_prop` puede crear en su schema y registrar flags sin poder prenderlos (sin permiso sobre `activo`). Plan completo y fases que faltan: `docs/plan-separacion-repos.md`.
 - `mensajes` y `meta` están partidas por servicio (014/015). Escribí con `db.tabla_mensajes(conn, tipo)` / `db.tabla_meta(conn, servicio)`. `public.mensajes` es vista de solo lectura (017); `public.meta` ya no existe (018).
 - Etapas del pipeline de propietarios viven en `propietarios.seguimiento` (PK `inmueble_id`); las columnas viejas de `inmuebles_visitante` se borraron (016).
 
