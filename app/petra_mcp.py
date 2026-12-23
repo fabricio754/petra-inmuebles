@@ -275,6 +275,145 @@ _TOOLS = [
         },
     },
     {
+        "name": "metricas_guardar",
+        "description": (
+            "Productora: guarda las métricas de videos de Soy Petra (marca SP) o "
+            "Petra Inmobiliaria (marca INM) en el panel. Hasta 200 filas por "
+            "llamada. Una fila por video, red y día: si llega otra vez el mismo "
+            "día (misma red + id_publicacion + fecha_medicion) se actualiza, y lo "
+            "que no mandes (null) no borra lo que ya estaba. Un video no puede "
+            "cambiar de marca. Las filas malas no frenan a las buenas. Devuelve "
+            "{creadas, actualizadas, rechazadas: [{indice, id_publicacion, error}]}. "
+            "No mandes tokens ni claves."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "filas": {
+                    "type": "array", "maxItems": 200,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "marca": {"type": "string", "enum": ["SP", "INM"]},
+                            "red": {"type": "string", "enum": ["tiktok", "instagram", "facebook", "youtube"]},
+                            "id_publicacion": {"type": "string", "description": "id del video en la red."},
+                            "url": {"type": "string"},
+                            "miniatura": {"type": "string", "description": "URL https de la portada (opcional)."},
+                            "titulo": {"type": "string"},
+                            "publicado_en": {"type": "string", "description": "ISO, ej. 2026-12-20T15:00:00-05:00."},
+                            "duracion_s": {"type": "number"},
+                            "publico": {"type": "string", "description": "Texto libre, ej. «Compradores». Puede ir vacío."},
+                            "fecha_medicion": {"type": "string", "description": "AAAA-MM-DD (obligatorio)."},
+                            "vistas": {"type": "integer"}, "alcance": {"type": "integer"},
+                            "me_gusta": {"type": "integer"}, "comentarios": {"type": "integer"},
+                            "compartidos": {"type": "integer"}, "guardados": {"type": "integer"},
+                            "vista_completa_pct": {"type": "number", "description": "0 a 100."},
+                            "comentarios_intencion": {"type": "integer",
+                                                      "description": "Comentarios con «info», «quiero», «precio»…"},
+                            "contactos": {"type": "integer", "description": "Chats o contactos atribuidos."},
+                            "tendencia": {"type": "string", "enum": ["sube", "estable", "baja"]},
+                            "nota": {"type": "integer", "description": "0 a 100, la calcula el agente."},
+                            "presupuesto_sugerido_dia": {"type": "integer", "description": "COP por día."},
+                            "costo_contacto_estimado": {"type": "integer", "description": "COP."},
+                            "motivo_nota": {"type": "string", "description": "Por qué esa nota (corto)."},
+                            "tiene_pauta": {"type": "boolean"},
+                        },
+                        "required": ["marca", "red", "id_publicacion", "fecha_medicion"],
+                    },
+                },
+            },
+            "required": ["filas"],
+        },
+    },
+    {
+        "name": "metricas_leer",
+        "description": (
+            "Productora: lee las métricas guardadas de UNA marca (SP o INM) entre "
+            "dos fechas (por defecto los últimos 30 días), opcionalmente de una "
+            "red. Nunca mezcla marcas. Devuelve {marca, desde, hasta, filas}."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "marca": {"type": "string", "enum": ["SP", "INM"]},
+                "desde": {"type": "string", "description": "AAAA-MM-DD."},
+                "hasta": {"type": "string", "description": "AAAA-MM-DD."},
+                "red": {"type": "string", "enum": ["tiktok", "instagram", "facebook", "youtube"]},
+            },
+            "required": ["marca"],
+        },
+    },
+    {
+        "name": "pauta_candidatos",
+        "description": (
+            "Productora: videos de UNA marca (SP o INM) de los últimos 14 días sin "
+            "pauta, con su última medición, ordenados por nota (mejor primero). "
+            "Trae contactos_por_mil y, si ya hay una propuesta, solicitud. No "
+            "trae los que ya tienen pauta ni los que Fabricio descartó con «No»."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"marca": {"type": "string", "enum": ["SP", "INM"]}},
+            "required": ["marca"],
+        },
+    },
+    {
+        "name": "pauta_proponer",
+        "description": (
+            "Productora: propone pautar un video (queda en estado «propuesta»). "
+            "NO prende nada ni aprueba: Fabricio aprueba con «Activar» en el "
+            "panel. El video tiene que tener métricas guardadas con esa marca. "
+            "Un video tiene a lo sumo un pedido abierto."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "marca": {"type": "string", "enum": ["SP", "INM"]},
+                "red": {"type": "string", "enum": ["tiktok", "instagram", "facebook", "youtube"]},
+                "id_publicacion": {"type": "string"},
+                "presupuesto_dia": {"type": "integer", "description": "COP por día."},
+                "dias": {"type": "integer"},
+                "notas": {"type": "string"},
+            },
+            "required": ["marca", "red", "id_publicacion", "presupuesto_dia", "dias"],
+        },
+    },
+    {
+        "name": "pauta_pendientes",
+        "description": (
+            "Productora, para el agente de pauta: lo que hay que hacer. Cada "
+            "pedido trae accion: «prender» (Fabricio lo aprobó: crear la campaña "
+            "y avisar con pauta_actualizar estado=activa e id_campana) o «pausar» "
+            "(Fabricio pidió pausa: apagarla y avisar con estado=pausada). Trae "
+            "aprobado_por y aprobado_en (la constancia). Si mandas marca, solo "
+            "esa."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"marca": {"type": "string", "enum": ["SP", "INM"]}},
+        },
+    },
+    {
+        "name": "pauta_actualizar",
+        "description": (
+            "Productora, para el agente de pauta: avisa lo que hizo con un pedido. "
+            "Solo aprobada→activa (manda id_campana), activa→pausada o terminada, "
+            "y pausada→activa. Nunca puede aprobar. Las notas se suman al "
+            "historial del pedido. Si mandas marca y no coincide, falla."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer"},
+                "estado": {"type": "string", "enum": ["activa", "pausada", "terminada"]},
+                "id_campana": {"type": "string"},
+                "notas": {"type": "string"},
+                "marca": {"type": "string", "enum": ["SP", "INM"]},
+            },
+            "required": ["id", "estado"],
+        },
+    },
+    {
         "name": "bandeja_pendientes",
         "description": (
             "Videos/fotos que las agentes mandaron por el panel y nadie ha "
@@ -2834,6 +2973,92 @@ def _t_bandeja_estado(args):
     return _panel(f"/videos/{vid}/estado", {"estado": estado})
 
 
+# ---------------------------------------------------------------------------
+# Productora: métricas de videos y pauta (/interno/v1/productora/* de petra-panel)
+# El panel guarda y valida; nunca se aprueba desde aquí. Toda consulta va por
+# una marca (SP | INM).
+# ---------------------------------------------------------------------------
+
+_MARCAS = ("SP", "INM")
+
+
+def _marca(args, obligatoria=True):
+    m = str(args.get("marca") or "").strip().upper()
+    if m in _MARCAS:
+        return m
+    return None if not obligatoria and not m else False
+
+
+def _query(**kw):
+    from urllib.parse import urlencode
+    q = {k: v for k, v in kw.items() if v not in (None, "")}
+    return ("?" + urlencode(q)) if q else ""
+
+
+def _t_metricas_guardar(args):
+    filas = args.get("filas")
+    if not isinstance(filas, list) or not filas:
+        return {"error": "filas debe ser una lista con al menos una fila"}
+    if len(filas) > 200:
+        return {"error": "máximo 200 filas por llamada"}
+    return _panel("/productora/metricas", {"filas": filas})
+
+
+def _t_metricas_leer(args):
+    m = _marca(args)
+    if not m:
+        return {"error": "marca debe ser SP o INM"}
+    return _panel("/productora/metricas" + _query(marca=m, desde=args.get("desde"),
+                                                  hasta=args.get("hasta"), red=args.get("red")),
+                  metodo="GET")
+
+
+def _t_pauta_candidatos(args):
+    m = _marca(args)
+    if not m:
+        return {"error": "marca debe ser SP o INM"}
+    return _panel("/productora/candidatos" + _query(marca=m), metodo="GET")
+
+
+def _t_pauta_proponer(args):
+    m = _marca(args)
+    if not m:
+        return {"error": "marca debe ser SP o INM"}
+    datos = {k: args.get(k) for k in ("red", "id_publicacion", "presupuesto_dia", "dias", "notas")}
+    return _panel("/productora/pauta", {"marca": m, **datos})
+
+
+def _t_pauta_pendientes(args):
+    m = _marca(args, obligatoria=False)
+    if m is False:
+        return {"error": "marca debe ser SP o INM"}
+    return _panel("/productora/pauta/pendientes" + _query(marca=m), metodo="GET")
+
+
+def _t_pauta_actualizar(args):
+    try:
+        sid = int(args.get("id"))
+    except (TypeError, ValueError):
+        sid = 0
+    estado = str(args.get("estado") or "").strip().lower()
+    if sid <= 0:
+        return {"error": "falta id"}
+    if estado == "aprobada":
+        return {"error": "solo Fabricio aprueba, desde el panel («Activar»)"}
+    if estado not in ("activa", "pausada", "terminada"):
+        return {"error": "estado debe ser activa, pausada o terminada"}
+    m = _marca(args, obligatoria=False)
+    if m is False:
+        return {"error": "marca debe ser SP o INM"}
+    datos = {"estado": estado}
+    for k in ("id_campana", "notas"):
+        if args.get(k) not in (None, ""):
+            datos[k] = str(args[k])
+    if m:
+        datos["marca"] = m
+    return _panel(f"/productora/pauta/{sid}", datos)
+
+
 def url_r2(bandeja_id):
     """URL pública con la que el bot sirve un archivo de R2 (ver server.py)."""
     from app import media_inm
@@ -2919,6 +3144,12 @@ _TOOL_FNS = {
     "guia_agentes": _t_guia_agentes,
     "bandeja_feedback_cambiar": _t_bandeja_feedback_cambiar,
     "bandeja_estado": _t_bandeja_estado,
+    "metricas_guardar": _t_metricas_guardar,
+    "metricas_leer": _t_metricas_leer,
+    "pauta_candidatos": _t_pauta_candidatos,
+    "pauta_proponer": _t_pauta_proponer,
+    "pauta_pendientes": _t_pauta_pendientes,
+    "pauta_actualizar": _t_pauta_actualizar,
 }
 
 
