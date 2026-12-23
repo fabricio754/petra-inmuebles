@@ -414,6 +414,148 @@ _TOOLS = [
         },
     },
     {
+        "name": "piezas_listar",
+        "description": (
+            "Productora · cadena: lista las piezas (videos) con su etapa, agente "
+            "actual, horas en la etapa, bloqueo, urgencia, devoluciones y, si ya "
+            "están en vivo, métricas y pauta. estado: activas (por defecto), "
+            "bloqueadas, urgentes, archivadas o todas. Filtra por marca, etapa y "
+            "agente. Urgentes y bloqueadas primero."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "marca": {"type": "string", "enum": ["SP", "INM"]},
+                "etapa": {"type": "string", "enum": ["investigar", "planear", "grabar", "editar",
+                                                     "revision", "publicar", "en_vivo", "archivo"]},
+                "agente": {"type": "string"},
+                "estado": {"type": "string",
+                           "enum": ["activas", "bloqueadas", "urgentes", "archivadas", "todas"]},
+            },
+        },
+    },
+    {
+        "name": "pieza_crear",
+        "description": (
+            "Productora · cadena: crea una pieza nueva en «investigar». origen: "
+            "semanal (la planeación de la semana) o boton_nuevo_video. Una pieza "
+            "INM no puede nombrar a Soy Petra, Del Mar ni su número (muralla). "
+            "codigo_inmueble como P0165."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "marca": {"type": "string", "enum": ["SP", "INM"]},
+                "tipo": {"type": "string", "enum": ["trabajo_desde_casa", "inmueble", "conjunto",
+                                                    "como_vender", "inversion"]},
+                "publico": {"type": "string", "enum": ["agentes_petra", "administradores",
+                                                       "propietarios", "compradores", "inquilinos",
+                                                       "inversionistas"]},
+                "titulo": {"type": "string"},
+                "codigo_inmueble": {"type": "string"},
+                "nota": {"type": "string"},
+                "origen": {"type": "string", "enum": ["semanal", "boton_nuevo_video"]},
+                "agente": {"type": "string", "description": "Quién la crea (para la historia)."},
+            },
+            "required": ["marca", "tipo", "publico", "titulo", "origen"],
+        },
+    },
+    {
+        "name": "pieza_avanzar",
+        "description": (
+            "Productora · cadena: mueve la pieza hacia adelante y lo anota en su "
+            "historia. Orden: investigar → planear → grabar → editar → publicar → "
+            "en_vivo → archivo. Al salir de editar, si el editor está en prueba (o "
+            "le toca la revisión al azar), la pieza va a «revision» y no a "
+            "publicar: la respuesta trae a_revision=true. No se puede mover una "
+            "pieza en revisión (la decide Fabricio en el panel) ni una bloqueada. "
+            "Al pasar a en_vivo manda red e id_publicacion para enlazar métricas."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pieza_id": {"type": "integer"},
+                "etapa_nueva": {"type": "string", "enum": ["planear", "grabar", "editar", "publicar",
+                                                           "en_vivo", "archivo"]},
+                "agente": {"type": "string"},
+                "nota": {"type": "string"},
+                "enlace": {"type": "string", "description": "https:// del guion, video, etc."},
+                "red": {"type": "string", "enum": ["tiktok", "instagram", "facebook", "youtube"]},
+                "id_publicacion": {"type": "string"},
+            },
+            "required": ["pieza_id", "etapa_nueva", "agente", "nota"],
+        },
+    },
+    {
+        "name": "pieza_bloquear",
+        "description": "Productora · cadena: marca la pieza como bloqueada con su motivo (sale en rojo en el panel).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pieza_id": {"type": "integer"}, "motivo": {"type": "string"},
+                           "agente": {"type": "string"}},
+            "required": ["pieza_id", "motivo"],
+        },
+    },
+    {
+        "name": "pieza_desbloquear",
+        "description": "Productora · cadena: quita el bloqueo de una pieza.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pieza_id": {"type": "integer"}, "agente": {"type": "string"}},
+            "required": ["pieza_id"],
+        },
+    },
+    {
+        "name": "pieza_historia",
+        "description": (
+            "Productora · cadena: la pieza con toda su historia (eventos), sus "
+            "enlaces y sus revisiones (aprobado o devuelto, con nota y segundo)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pieza_id": {"type": "integer"}},
+            "required": ["pieza_id"],
+        },
+    },
+    {
+        "name": "revisiones_leer",
+        "description": (
+            "Productora · cadena: las decisiones de Fabricio (aprobado o devuelto, "
+            "nota, segundo del video, si fue regla para siempre). Por pieza_id o "
+            "por agente revisado. Solo lectura: aprobar y devolver se hace en el panel."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"pieza_id": {"type": "integer"}, "agente": {"type": "string"},
+                           "marca": {"type": "string", "enum": ["SP", "INM"]}},
+        },
+    },
+    {
+        "name": "reglas_estilo_leer",
+        "description": (
+            "Productora · cadena: las reglas de estilo activas de la marca (más las "
+            "de ambas marcas). Léelas antes de editar."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"marca": {"type": "string", "enum": ["SP", "INM"]}},
+            "required": ["marca"],
+        },
+    },
+    {
+        "name": "agentes_confianza_leer",
+        "description": (
+            "Productora · cadena: estado de confianza de cada agente por marca: "
+            "en_prueba (todo va a revisión) o suelto (1 de cada «muestreo» va a "
+            "revisión), racha, meta, última devolución. Solo lectura: soltar y "
+            "volver a prueba lo hace Fabricio en el panel."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"marca": {"type": "string", "enum": ["SP", "INM"]}},
+        },
+    },
+    {
         "name": "bandeja_pendientes",
         "description": (
             "Videos/fotos que las agentes mandaron por el panel y nadie ha "
@@ -3059,6 +3201,94 @@ def _t_pauta_actualizar(args):
     return _panel(f"/productora/pauta/{sid}", datos)
 
 
+def _id_pieza(args):
+    try:
+        pid = int(args.get("pieza_id"))
+    except (TypeError, ValueError):
+        return None
+    return pid if pid > 0 else None
+
+
+def _t_piezas_listar(args):
+    m = _marca(args, obligatoria=False)
+    if m is False:
+        return {"error": "marca debe ser SP o INM"}
+    return _panel("/productora/piezas" + _query(marca=m, etapa=args.get("etapa"),
+                                                agente=args.get("agente"),
+                                                estado=args.get("estado")), metodo="GET")
+
+
+def _t_pieza_crear(args):
+    m = _marca(args)
+    if not m:
+        return {"error": "marca debe ser SP o INM"}
+    datos = {k: args.get(k) for k in ("tipo", "publico", "titulo", "codigo_inmueble", "nota",
+                                      "origen", "agente")}
+    return _panel("/productora/piezas", {"marca": m, **{k: v for k, v in datos.items()
+                                                        if v not in (None, "")}})
+
+
+def _t_pieza_avanzar(args):
+    pid = _id_pieza(args)
+    if not pid:
+        return {"error": "falta pieza_id"}
+    if str(args.get("etapa_nueva") or "").strip().lower() == "revision":
+        return {"error": "a revisión la manda el sistema al salir de editar; no se pide"}
+    datos = {k: args.get(k) for k in ("etapa_nueva", "agente", "nota", "enlace", "red",
+                                      "id_publicacion")}
+    return _panel(f"/productora/piezas/{pid}/avanzar",
+                  {k: v for k, v in datos.items() if v not in (None, "")})
+
+
+def _t_pieza_bloquear(args):
+    pid = _id_pieza(args)
+    if not pid:
+        return {"error": "falta pieza_id"}
+    if not str(args.get("motivo") or "").strip():
+        return {"error": "falta motivo"}
+    return _panel(f"/productora/piezas/{pid}/bloqueo",
+                  {"bloqueado": True, "motivo": str(args["motivo"]),
+                   "agente": args.get("agente") or "agente"})
+
+
+def _t_pieza_desbloquear(args):
+    pid = _id_pieza(args)
+    if not pid:
+        return {"error": "falta pieza_id"}
+    return _panel(f"/productora/piezas/{pid}/bloqueo",
+                  {"bloqueado": False, "agente": args.get("agente") or "agente"})
+
+
+def _t_pieza_historia(args):
+    pid = _id_pieza(args)
+    if not pid:
+        return {"error": "falta pieza_id"}
+    return _panel(f"/productora/piezas/{pid}", metodo="GET")
+
+
+def _t_revisiones_leer(args):
+    m = _marca(args, obligatoria=False)
+    if m is False:
+        return {"error": "marca debe ser SP o INM"}
+    pid = _id_pieza(args) if args.get("pieza_id") not in (None, "") else None
+    return _panel("/productora/revisiones" + _query(pieza_id=pid, agente=args.get("agente"),
+                                                    marca=m), metodo="GET")
+
+
+def _t_reglas_estilo_leer(args):
+    m = _marca(args)
+    if not m:
+        return {"error": "marca debe ser SP o INM"}
+    return _panel("/productora/reglas" + _query(marca=m), metodo="GET")
+
+
+def _t_agentes_confianza_leer(args):
+    m = _marca(args, obligatoria=False)
+    if m is False:
+        return {"error": "marca debe ser SP o INM"}
+    return _panel("/productora/confianza" + _query(marca=m), metodo="GET")
+
+
 def url_r2(bandeja_id):
     """URL pública con la que el bot sirve un archivo de R2 (ver server.py)."""
     from app import media_inm
@@ -3150,6 +3380,15 @@ _TOOL_FNS = {
     "pauta_proponer": _t_pauta_proponer,
     "pauta_pendientes": _t_pauta_pendientes,
     "pauta_actualizar": _t_pauta_actualizar,
+    "piezas_listar": _t_piezas_listar,
+    "pieza_crear": _t_pieza_crear,
+    "pieza_avanzar": _t_pieza_avanzar,
+    "pieza_bloquear": _t_pieza_bloquear,
+    "pieza_desbloquear": _t_pieza_desbloquear,
+    "pieza_historia": _t_pieza_historia,
+    "revisiones_leer": _t_revisiones_leer,
+    "reglas_estilo_leer": _t_reglas_estilo_leer,
+    "agentes_confianza_leer": _t_agentes_confianza_leer,
 }
 
 
