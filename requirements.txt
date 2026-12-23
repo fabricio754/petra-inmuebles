@@ -18,4 +18,4 @@ sentry-sdk[flask]>=2,<3
 imageio-ffmpeg>=0.5
 # Código común (db, migraciones, API interna, flags, Kapso): repo fabricio754/petra-comun.
 # Para tomar un cambio, subir el commit; para volver atrás, bajarlo.
-petra-comun @ git+https://github.com/fabricio754/petra-comun@ff73e71ded37f8714bb3d092e0857d69a8c8283a
+petra-comun @ git+https://github.com/fabricio754/petra-comun@f46c61f7c6338e2402ad1a3218b3550ff5364284
